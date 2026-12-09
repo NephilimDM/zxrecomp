@@ -1,0 +1,21 @@
+# build outputs
+/build/
+/release/
+__pycache__/
+*.pyc
+/zxvideo.dll
+/libzxvideo.so
+
+# each game's own notes and disassembly stay private; the recipes too, for now (the builds read them from disk)
+/games/
+/recipes/
+/private/
+game.toml
+*.ctl
+disasm/
+
+# third-party programs, libraries and Python packages: fetched or built, not kept here
+/third_party/*
+!/third_party/build_libtcc_win.sh
+!/third_party/qt/
+!/third_party/ffmpeg/

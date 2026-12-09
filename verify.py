@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Checks a translated game against SkoolKit's Z80 simulator.
+
+    python -P verify.py <game> [--frames 300] [--seed 1]
+
+Runs build/<game>/<game>-test.exe and the simulator from the same memory image with
+the same scripted key presses, and compares RAM (CRC) and registers at the end of
+every frame. On a mismatch it traces both through the first bad frame and prints the
+first instruction where they differ (needs: .\\build.ps1 <game> -Trace).
+"""
+import argparse
+import json
+import os
+import random
+import subprocess
+import sys
+import tomllib
+import zlib
+
+from skoolkit.simulator import Simulator
+from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC, T, IFF
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
+from recomp import KEY_ROWS  # noqa: E402
+
+FRAME_T, INT_LEN = 69888, 32
+
+
+class Ports:
+    """Keyboard on even ports, idle Kempston on $1F, 0xFF elsewhere: as io_in() in spectrum.c."""
+
+    def __init__(self, kempston):
+        self.rows = [0x1F] * 8
+        self.kempston = kempston
+
+    def read_port(self, registers, port):
+        if (port & 0xFF) == 0x1F and self.kempston:
+            return 0
+        if port & 1:
+            return 0xFF
+        v = 0x1F
+        for r in range(8):
+            if not port & (0x100 << r):
+                v &= self.rows[r]
+        return v | 0xE0
+
+    def write_port(self, registers, port, value, *args):
+        pass
+
+
+def key_code(name):
+    """'5' -> (half-row, bit), from recomp.py's keyboard table."""
+    return next((r, row.split().index(name)) for r, row in enumerate(KEY_ROWS) if name in row.split())
+
+
+def key_script(frames, seed, start='5', avoid=()):
+    """Nothing for 50 frames, the start key for 10, then random keys held 2-25 frames
+    (never the `avoid` keys). game.toml [verify] sets start and avoid; start may be several
+    keys, each held 10 frames, 10 apart ("1 0": the keyboard, then start, on a menu that
+    begins on Kempston, which the random keys cannot play)."""
+    rng = random.Random(seed)
+    starts = [key_code(k) for k in start.split()]
+    end = 40 + 20 * len(starts)   # one key: 60, as before
+    banned = {key_code(k) for k in avoid}
+    keys = [(r, b) for r in range(8) for b in range(5) if (r, b) not in banned]
+    out, rows, hold = [], [0x1F] * 8, 0
+    for f in range(frames):
+        if 50 <= f < end:
+            rows = [0x1F] * 8
+            i, k = divmod(f - 50, 20)
+            if k < 10:
+                sr, sb = starts[i]
+                rows[sr] &= ~(1 << sb) & 0x1F
+        elif f >= end and hold == 0:
+            rows = [0x1F] * 8
+            for _ in range(rng.randint(0, 3)):
+                r, b = rng.choice(keys)
+                rows[r] &= ~(1 << b) & 0x1F
+            hold = rng.randint(2, 25)
+        if f >= end:
+            hold -= 1
+        out.append(bytes(rows))
+    return out
+
+
+def regs_line(r):
+    return (f'{r[A] * 256 + r[F]:04x} {r[B] * 256 + r[C]:04x} {r[D] * 256 + r[E]:04x} '
+            f'{r[H] * 256 + r[L]:04x} {r[IXh] * 256 + r[IXl]:04x} {r[IYh] * 256 + r[IYl]:04x} {r[SP]:04x}')
+
+
+def reference(mem, cfg, start, frames, keys, trace=None):
+    """Simulator.run(interrupts=True), unrolled so we can stop at every frame."""
+    regs = dict(start['registers'])
+    regs['PC'] = start['start']
+    st = start['state']
+    sim = Simulator(mem, regs, {'im': st.get('im', 1), 'iff': st.get('iff', 0), 'tstates': st.get('tstates', 0)})
+    ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
+    sim.set_tracer(ports)
+    r, m, ops = sim.registers, sim.memory, sim.opcodes
+    next_int = r[T] // FRAME_T * FRAME_T
+    if r[T] >= next_int + INT_LEN:
+        next_int += FRAME_T
+    frame, lines, tr = 0, [], []
+    while frame < frames:
+        pc = r[PC]
+        if trace and trace[0] <= frame < trace[1]:
+            tr.append(f'{pc:04x} {regs_line(r)} {r[T]}')
+        ops[m[pc]]()
+        if r[T] >= next_int:
+            if r[T] < next_int + INT_LEN:
+                if r[IFF]:
+                    sim.accept_interrupt(r, m, pc)
+            else:
+                next_int += FRAME_T
+                frame += 1
+                lines.append(f'{frame} {zlib.crc32(m[0x4000:0x10000]):08x} {regs_line(r)} {r[T]}')
+                ports.rows = list(keys[frame - 1]) if frame <= len(keys) else [0x1F] * 8
+    return lines, tr
+
+
+def run_exe(exe, frames, keyfile, trace=None):
+    args = [exe, '--test', str(frames), '--input', keyfile]
+    if trace:
+        args += ['--trace', str(trace[0]), str(trace[1])]
+    res = subprocess.run(args, capture_output=True, text=True)
+    if res.returncode:
+        sys.exit(f'{exe} failed: {res.stderr.strip()}')
+    out = res.stdout.splitlines()
+    return [s for s in out if len(s.split()) == 10], [s for s in out if len(s.split()) == 9]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('game')
+    ap.add_argument('--frames', type=int, default=300)
+    ap.add_argument('--seed', type=int, default=1)
+    a = ap.parse_args()
+    out = os.path.join(ROOT, 'build', a.game)
+    with open(os.path.join(ROOT, 'games', a.game, 'game.toml'), 'rb') as f:
+        cfg = tomllib.load(f)
+    with open(os.path.join(out, 'memory.bin'), 'rb') as f:
+        image = f.read()
+    with open(os.path.join(out, 'start.json')) as f:   # registers and state, as recomp.py resolved them
+        start = json.load(f)
+    v = cfg.get('verify', {})
+    keys = key_script(a.frames, a.seed, v.get('start', '5'), v.get('avoid', '').split())
+    keyfile = os.path.join(out, 'keys.bin')
+    with open(keyfile, 'wb') as f:
+        f.write(b''.join(keys))
+
+    got, _ = run_exe(os.path.join(out, f'{a.game}-test.exe'), a.frames, keyfile)
+    want, _ = reference(bytearray(image), cfg, start, a.frames, keys)
+    bad = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), None)
+    if bad is None and len(got) == len(want):
+        print(f'OK: {len(want)} frames identical (RAM CRC, registers, T-states)')
+        return
+    if bad is None:
+        sys.exit(f'exe stopped after {len(got)} frames, reference ran {len(want)}')
+    print(f'first different frame: {bad + 1}\n  exe: {got[bad]}\n  ref: {want[bad]}')
+    exe = os.path.join(out, f'{a.game}-trace.exe')
+    if not os.path.exists(exe):
+        sys.exit(f'for the instruction trace build with: .\\build.ps1 {a.game} -Trace')
+    span = (bad, bad + 1)
+    _, tg = run_exe(exe, bad + 1, keyfile, span)
+    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span)
+    for i, (g, w) in enumerate(zip(tg, tw)):
+        if g != w:
+            print('     pc   af   bc   de   hl   ix   iy   sp  T')
+            for s in tw[max(0, i - 4):i]:
+                print('  ok ' + s)
+            print(f'  exe {g}\n  ref {w}')
+            sys.exit(1)
+    sys.exit(f'traces agree for {min(len(tg), len(tw))} instructions ({len(tg)} vs {len(tw)})')
+
+
+if __name__ == '__main__':
+    main()

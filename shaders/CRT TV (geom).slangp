@@ -1,0 +1,6 @@
+# CRT TV (geom): crt/crt-geom.slangp from libretro/slang-shaders (licences in each file), paths moved to slang/
+shaders = 1
+
+shader0 = "slang/crt/shaders/crt-geom.slang"
+filter_linear0 = false
+scale_type0 = viewport

@@ -1,0 +1,323 @@
+/* zxrecomp: Z80 state and instruction helpers used by the generated code.
+ * Flags, T-states and the R register follow SkoolKit's simulator
+ * (skoolkit/simulator.py, simtables.py), which verify.py runs as the reference. */
+#pragma once
+#include <stdint.h>
+#include <string.h>
+#include <math.h>     /* game.toml expressions ([audio.notes] pitches) */
+typedef union { uint16_t w; struct { uint8_t l, h; } b; } Pair;
+extern Pair af, bc, de, hl, ix, iy, af2, bc2, de2, hl2;
+extern uint16_t sp, pc;
+extern uint8_t rI, R7, IFF, IM;
+extern uint32_t Rc;                 /* R register: bits 0-6 counted here, bit 7 kept in R7 */
+extern uint64_t T, next_int;        /* T-states since start, start of the next interrupt */
+extern uint8_t mem[65536];
+extern uint8_t sz53p_tab[256];
+
+/* generated per game by recomp.py */
+extern const char game_title[];
+extern const int game_wait_key;
+extern const int game_joystick;              /* 0 Kempston, 1 Sinclair 1, 2 Sinclair 2, 3 Cursor, 4 keys */
+extern const signed char game_joy_keys[5];   /* joystick 4: key for left, right, down, up, fire (row*8+bit, -2 none) */
+extern const signed char game_pad_keys[8];   /* A B X Y LB RB START BACK: -1 fire, -2 none, row*8+bit */
+extern const int game_pad_fourway;           /* [pad] fourway: one stick axis at a time (games that check up/down first) */
+extern const uint8_t mem_init[65536], codemap[65536];
+extern const int game_clash;                 /* 1: game.toml has [clash] (colour clash fix) */
+extern const int game_clash_hide;            /* [clash] hide: a cell with its ink as its paper hides every pixel */
+extern const int game_clash_repaint;         /* [clash] repaint: a new paper takes back the sprites' own colours */
+extern const int game_clash_show;            /* [clash] show: ink-as-paper cells show the pixels with their own colour */
+extern const int game_clash_solid;           /* [clash] solid: sprite_xor sprites in front, whole (their pixels lit where the XOR cleared them, their cover's inside opaque) */
+extern uint8_t clash_mode;                   /* while a [clash] instruction runs: 1 sprite_colour, 2 sprite_draw, 3 ignore, 4 sprite_bits, 5 blit, 6 erase, 7 sprite_xor, 8 scroll */
+extern uint8_t clash_ink;                    /* attribute set by [clash.ink], used by sprite_draw */
+extern uint8_t clash_keep;                   /* [clash.keep]: a value kept for a later [clash] expression */
+extern uint8_t clash_id;                     /* [clash] sprite_id before sprite_xor instructions */
+extern uint16_t clash_src;                   /* blit, scroll: where the byte comes from ([clash.src], else HL) */
+extern const uint16_t game_clash_buffer[4];  /* [clash] buffer: pixels, attributes of the screen without sprites,
+                                                rows, the frame buffer copied to the screen */
+extern uint8_t clash_buffer;                 /* 1 while the screen shows that buffer (buffer_on / buffer_off) */
+extern uint8_t clash_bits;                   /* mode 4: the sprite's own bits in the byte being written */
+extern uint8_t clash_cover;                  /* mode 4: all the bits it covers there (its mask) */
+extern int bg_phase;                         /* [backgrounds] on / off instructions set it, for select */
+void clash_buffer_clear(void);               /* [clash] buffer_clear: the frame buffer is refilled */
+void clash_buffer_shown(void);               /* buffer_on: the frame buffer is now on the screen */
+int game_clash_buffer_when(void);            /* [clash] buffer_when: 0 = not now (e.g. a screen flash) */
+extern const uint16_t game_cells[2];         /* [clash.cells]: the two maps of tiles (32 x 20 cells, 3 bytes) */
+extern const uint16_t game_cells_sets;       /* [clash.cells]: the table of tile sets' addresses */
+int game_cells_current(void);                /* [clash.cells]: which map is being drawn (0, 1) */
+void cells_write(uint16_t a, uint8_t set);   /* [clash.cells] write: a cell's tile set about to be written at a */
+void cells_draw(uint16_t scr, uint16_t att, uint8_t v);   /* [clash.cells] draw: a tile's byte v about to go to scr */
+extern const int game_backgrounds;           /* [backgrounds]: number of images (backgrounds\N.bmp) */
+int game_bg_transparent(void);               /* colours 0-7 (bit c) that show the background now */
+int game_background(void);                   /* image for this frame, 0-based; -1 none */
+extern const int game_bg_area[4];            /* the picture's window: x, y, w, h in screen pixels (the border is outside 0-255 x 0-191) */
+extern const int game_bg_paper[4];           /* where paper of the transparent colours shows it ([backgrounds] area) */
+int game_bg_ink(int x, int y);                /* [backgrounds] ink: ink of the transparent colours shows it too (there) */
+extern const int game_bg_border;             /* [backgrounds] border: the border inside the window shows it, whatever its colour */
+extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */
+extern const int game_bg_fill_gap;           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
+extern const int game_bg_size[2];            /* a picture's size in Spectrum pixels */
+void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */
+int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,
+                                                       2 it shows the picture's pixel dx, dy away instead, 0 neither */
+extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */
+extern const unsigned char game_icon[];      /* game.ico in the exe); 0: none */
+extern const int game_audio;                 /* 1: game.toml has [audio] (F7: the music on an instrument) */
+extern uint8_t audio_mute;                   /* while an [audio] mute instruction runs */
+void audio_note(int voice, double hz, double len, int legato);   /* [audio.notes]: len in T-states */
+void audio_sfx(int kind, double param);      /* [audio.effects]: 1 laser, 2 explosion, 3 big explosion, 4 rumble */
+extern uint8_t audio_muting;                 /* between [audio] mute_on and mute_off */
+extern const char *const game_help_keys[];   /* F1 help: the game's controls, NULL-terminated */
+extern const char *const game_cheats[];      /* [[cheat]] names, NULL-terminated (menu items, 8 at most) */
+extern const unsigned short game_cheat_pokes[][3];   /* cheat, address, value; cheat 0xFFFF ends it */
+extern const unsigned short game_hiscore[][2];   /* [hiscore] bytes: address, length; length 0 ends it */
+extern const int game_hiscore_hook;          /* 1: [hiscore] restore_at puts the record back, else before the game starts */
+void hiscore_restore(void);                  /* [hiscore] restore_at: the record kept in hiscore.bin back in memory, once */
+extern const int game_rumble;                /* 1: game.toml has [rumble] (the menu's Rumble) */
+void rumble(int kind);                       /* [rumble]: the controller shakes: 1 a life lost, 2 a blow, 3 a blast */
+extern const char *const game_help_pad[];    /* F1 help: what the controller does */
+void game_init(void);
+void z80_run(void);
+
+/* machine runtime */
+uint8_t io_in(uint16_t port);
+void io_out(uint16_t port, uint8_t v);
+void frame_end(void);
+void bad_pc(uint16_t a);
+void smc_hit(uint16_t a, uint8_t v);
+void trace(uint16_t a);
+void watch_write(uint16_t a, uint8_t v);   /* trace builds, --watch: who writes to a memory range */
+extern uint16_t watch_lo, watch_hi;
+void screen_write(uint16_t a, uint8_t v);    /* before every write to $4000-$5AFF (colour clash fix) */
+
+#define FRAME_T 69888   /* 48K frame */
+#define INT_LEN 32      /* T-states the interrupt line stays active */
+
+#define rA af.b.h
+#define rF af.b.l
+#define rB bc.b.h
+#define rC bc.b.l
+#define rD de.b.h
+#define rE de.b.l
+#define rH hl.b.h
+#define rL hl.b.l
+#define rIXH ix.b.h
+#define rIXL ix.b.l
+#define rIYH iy.b.h
+#define rIYL iy.b.l
+#define rAF af.w
+#define rBC bc.w
+#define rDE de.w
+#define rHL hl.w
+#define rIX ix.w
+#define rIY iy.w
+#define rAF2 af2.w
+#define rBC2 bc2.w
+#define rDE2 de2.w
+#define rHL2 hl2.w
+#define rSP sp
+#define R_VALUE ((uint8_t)(R7 | (Rc & 0x7F)))
+#define SZ53P(v) sz53p_tab[(uint8_t)(v)]
+/* [clash.sprite_cover] helper: of the pixels from a sprite row's first set one to its last (row: up to 32 bits,
+   byte 0 the rightmost), those in this byte: a silhouette for sprites drawn without a mask (Pyjamarama's Wally) */
+static inline uint8_t clash_span(uint32_t row, int byte) {
+    int hi = 31, lo = 0;
+    uint32_t m;
+    if (!row) return 0;
+    while (!(row >> hi & 1)) hi--;
+    while (!(row >> lo & 1)) lo++;
+    m = (hi == 31 ? 0xFFFFFFFFu : (1u << (hi + 1)) - 1) & ~((1u << lo) - 1);
+    return (uint8_t)(m >> (8 * byte));
+}
+/* [clash] helpers for sprites with no colour of their own (Pyjamarama's moving things take the cells' they
+   cross): each byte of sprite id with pixels (bits) votes for the ink of the attribute under it (not where ink is
+   paper), and clash_voted gives the most voted as an attribute byte (bright ink on black). Both return values,
+   for [clash.ink] */
+static uint16_t clash_votes[256][16];
+static inline uint8_t clash_vote(uint8_t id, uint8_t bits, uint8_t attr) {
+    if (id && bits && (attr & 7) != ((attr >> 3) & 7)) {
+        uint16_t *v = clash_votes[id];
+        if (++v[(attr & 7) | (attr & 0x40 ? 8 : 0)] == 0xFFFF)
+            for (int i = 0; i < 16; i++) v[i] >>= 1;
+    }
+    return id;
+}
+static inline uint8_t clash_voted(uint8_t id) {
+    int best = 7;
+    for (int i = 0; i < 16; i++) if (clash_votes[id][i] > clash_votes[id][best]) best = i;
+    return (uint8_t)((best & 7) | (best & 8 ? 0x40 : 0));
+}
+#define EX(a, b) do { uint16_t t_ = (a); (a) = (b); (b) = t_; } while (0)
+
+#ifdef TRACE
+#define TR(a) trace(a)
+#else
+#define TR(a)
+#endif
+
+/* ---- memory: writes to the ROM are ignored; rewriting translated code is an error ---- */
+static inline void wr(uint16_t a, uint8_t v) {
+    if (a < 0x4000) return;
+    if (a < 0x5B00 || clash_mode == 4 || clash_mode == 6 || clash_mode == 10 || clash_mode == 13) screen_write(a, v);   /* 4, 6, 13: the frame buffer's sprite marks; 10: a tint */
+    if (codemap[a] && mem[a] != v) smc_hit(a, v);
+#ifdef TRACE
+    if (a >= watch_lo && a < watch_hi) watch_write(a, v);
+#endif
+    mem[a] = v;
+}
+static inline uint16_t rd16(uint16_t a) { return (uint16_t)(mem[a] | mem[(uint16_t)(a + 1)] << 8); }
+static inline void wr16(uint16_t a, uint16_t v) { wr(a, (uint8_t)v); wr((uint16_t)(a + 1), (uint8_t)(v >> 8)); }
+static inline void push(uint16_t v) { sp -= 2; wr16(sp, v); }
+static inline uint16_t pop(void) { uint16_t v = rd16(sp); sp += 2; return v; }
+
+/* ---- interrupts: same acceptance rule as Simulator.run(interrupts=True) ---- */
+static inline int irq(uint16_t ret) {      /* called when T >= next_int; 1 = jump to pc */
+    if (T >= next_int + INT_LEN) { next_int += FRAME_T; frame_end(); return 0; }
+    if (!IFF) return 0;
+    push(ret); Rc++; IFF = 0;
+    if (IM == 2) { pc = rd16((uint16_t)(rI << 8 | 0xFF)); T += 19; } else { pc = 0x38; T += 13; }
+    return 1;
+}
+#define CHK(n) if (T >= next_int && irq(n)) goto dispatch
+#define EICHK() if (T >= next_int + INT_LEN) { next_int += FRAME_T; frame_end(); }
+
+/* ---- 8-bit arithmetic ---- */
+static inline void add_a(uint8_t n) {
+    unsigned r = rA + n;
+    rF = (uint8_t)((r & 0xA8) | ((uint8_t)r ? 0 : 0x40) | ((rA ^ n ^ r) & 0x10)
+         | (((rA ^ n ^ 0x80) & (rA ^ r) & 0x80) >> 5) | (r >> 8));
+    rA = (uint8_t)r;
+}
+static inline void adc_a(uint8_t n) {
+    unsigned r = rA + n + (rF & 1);
+    rF = (uint8_t)((r & 0xA8) | ((uint8_t)r ? 0 : 0x40) | ((rA ^ n ^ r) & 0x10)
+         | (((rA ^ n ^ 0x80) & (rA ^ r) & 0x80) >> 5) | (r >> 8));
+    rA = (uint8_t)r;
+}
+static inline void sub_a(uint8_t n) {
+    unsigned r = (unsigned)rA - n;
+    rF = (uint8_t)((r & 0xA8) | ((uint8_t)r ? 0 : 0x40) | ((rA ^ n ^ r) & 0x10)
+         | (((rA ^ n) & (rA ^ r) & 0x80) >> 5) | 0x02 | ((r >> 8) & 1));
+    rA = (uint8_t)r;
+}
+static inline void sbc_a(uint8_t n) {
+    unsigned r = (unsigned)rA - n - (rF & 1);
+    rF = (uint8_t)((r & 0xA8) | ((uint8_t)r ? 0 : 0x40) | ((rA ^ n ^ r) & 0x10)
+         | (((rA ^ n) & (rA ^ r) & 0x80) >> 5) | 0x02 | ((r >> 8) & 1));
+    rA = (uint8_t)r;
+}
+static inline void cp_a(uint8_t n) {        /* bits 5 and 3 come from the operand */
+    unsigned r = (unsigned)rA - n;
+    rF = (uint8_t)((r & 0x80) | ((uint8_t)r ? 0 : 0x40) | (n & 0x28) | ((rA ^ n ^ r) & 0x10)
+         | (((rA ^ n) & (rA ^ r) & 0x80) >> 5) | 0x02 | ((r >> 8) & 1));
+}
+static inline void and_a(uint8_t n) { rA &= n; rF = SZ53P(rA) | 0x10; }
+static inline void xor_a(uint8_t n) { rA ^= n; rF = SZ53P(rA); }
+static inline void or_a(uint8_t n) { rA |= n; rF = SZ53P(rA); }
+static inline uint8_t inc8(uint8_t v) {
+    v++;
+    rF = (uint8_t)((rF & 1) | (v & 0xA8) | (v ? 0 : 0x40) | ((v & 0x0F) ? 0 : 0x10) | (v == 0x80 ? 0x04 : 0));
+    return v;
+}
+static inline uint8_t dec8(uint8_t v) {
+    v--;
+    rF = (uint8_t)((rF & 1) | 0x02 | (v & 0xA8) | (v ? 0 : 0x40) | ((v & 0x0F) == 0x0F ? 0x10 : 0) | (v == 0x7F ? 0x04 : 0));
+    return v;
+}
+static inline void neg(void) { uint8_t n = rA; rA = 0; sub_a(n); }
+static inline void daa(void) {
+    uint8_t a = rA;
+    int d = ((rF & 0x10) >> 2) | (rF & 3);  /* H, N, C */
+    int c = (d & 1) || a > 0x99;
+    int adj = ((d > 3 || (a & 15) > 9) ? 6 : 0) + (c ? 0x60 : 0);
+    uint8_t r = (uint8_t)((d & 2) ? a - adj : a + adj);
+    int h = (d > 5 && (a & 15) < 6) || (!(d & 2) && (a & 15) > 9);
+    rF = (uint8_t)(SZ53P(r) | (h ? 0x10 : 0) | (d & 2) | c);
+    rA = r;
+}
+static inline void cpl(void) { rA ^= 0xFF; rF = (uint8_t)((rF & 0xC5) | (rA & 0x28) | 0x12); }
+static inline void scf(void) { rF = (uint8_t)((rF & 0xC4) | (rA & 0x28) | 0x01); }
+static inline void ccf(void) { rF = (uint8_t)((rF & 0xC4) | (rA & 0x28) | ((rF & 1) ? 0x10 : 0x01)); }
+
+/* ---- 16-bit arithmetic ---- */
+static inline uint16_t add16(uint16_t a, uint16_t b) {
+    unsigned r = (unsigned)a + b;
+    rF = (uint8_t)((rF & 0xC4) | ((r >> 8) & 0x28) | (((a & 0xFFF) + (b & 0xFFF)) > 0xFFF ? 0x10 : 0) | (r >> 16));
+    return (uint16_t)r;
+}
+static inline uint16_t adc16(uint16_t a, uint16_t b) {
+    unsigned r = (unsigned)a + b + (rF & 1);
+    uint16_t w = (uint16_t)r;
+    rF = (uint8_t)((r >> 16) | (w ? 0 : 0x40) | (((a ^ b ^ w) >> 8) & 0x10)
+         | ((~(a ^ b) & (a ^ w) & 0x8000) ? 0x04 : 0) | ((w >> 8) & 0xA8));
+    return w;
+}
+static inline uint16_t sbc16(uint16_t a, uint16_t b) {
+    unsigned c = rF & 1;
+    uint16_t w = (uint16_t)(a - b - c);
+    rF = (uint8_t)(0x02 | ((unsigned)a < b + c ? 1 : 0) | (w ? 0 : 0x40) | (((a ^ b ^ w) >> 8) & 0x10)
+         | (((a ^ b) & (a ^ w) & 0x8000) ? 0x04 : 0) | ((w >> 8) & 0xA8));
+    return w;
+}
+
+/* ---- rotates, shifts, bits ---- */
+static inline void rlca(void) { rA = (uint8_t)(rA << 1 | rA >> 7); rF = (uint8_t)((rF & 0xC4) | (rA & 0x29)); }
+static inline void rrca(void) { rA = (uint8_t)(rA >> 1 | rA << 7); rF = (uint8_t)((rF & 0xC4) | (rA & 0x28) | (rA >> 7)); }
+static inline void rla(void) { uint8_t c = rA >> 7; rA = (uint8_t)(rA << 1 | (rF & 1)); rF = (uint8_t)((rF & 0xC4) | (rA & 0x28) | c); }
+static inline void rra(void) { uint8_t c = rA & 1; rA = (uint8_t)(rA >> 1 | rF << 7); rF = (uint8_t)((rF & 0xC4) | (rA & 0x28) | c); }
+static inline uint8_t rlc(uint8_t v) { v = (uint8_t)(v << 1 | v >> 7); rF = SZ53P(v) | (v & 1); return v; }
+static inline uint8_t rrc(uint8_t v) { uint8_t c = v & 1; v = (uint8_t)(v >> 1 | v << 7); rF = SZ53P(v) | c; return v; }
+static inline uint8_t rl(uint8_t v) { uint8_t c = v >> 7; v = (uint8_t)(v << 1 | (rF & 1)); rF = SZ53P(v) | c; return v; }
+static inline uint8_t rr(uint8_t v) { uint8_t c = v & 1; v = (uint8_t)(v >> 1 | rF << 7); rF = SZ53P(v) | c; return v; }
+static inline uint8_t sla(uint8_t v) { uint8_t c = v >> 7; v = (uint8_t)(v << 1); rF = SZ53P(v) | c; return v; }
+static inline uint8_t sra(uint8_t v) { uint8_t c = v & 1; v = (uint8_t)((v & 0x80) | v >> 1); rF = SZ53P(v) | c; return v; }
+static inline uint8_t sll(uint8_t v) { uint8_t c = v >> 7; v = (uint8_t)(v << 1 | 1); rF = SZ53P(v) | c; return v; }
+static inline uint8_t srl(uint8_t v) { uint8_t c = v & 1; v >>= 1; rF = SZ53P(v) | c; return v; }
+static inline void bit(int b, uint8_t v) {
+    rF = (uint8_t)((rF & 1) | 0x10 | (v & 0x28) | ((v & (1 << b)) ? (b == 7 ? 0x80 : 0) : 0x44));
+}
+static inline void bit_xy(int b, uint8_t v, uint16_t m) { bit(b, v); rF = (uint8_t)((rF & 0xD7) | ((m >> 8) & 0x28)); }
+static inline void rld(void) {
+    uint8_t v = mem[rHL];
+    wr(rHL, (uint8_t)(v << 4 | (rA & 0x0F)));
+    rA = (uint8_t)((rA & 0xF0) | v >> 4); rF = SZ53P(rA) | (rF & 1);
+}
+static inline void rrd(void) {
+    uint8_t v = mem[rHL];
+    wr(rHL, (uint8_t)(rA << 4 | v >> 4));
+    rA = (uint8_t)((rA & 0xF0) | (v & 0x0F)); rF = SZ53P(rA) | (rF & 1);
+}
+static inline void ld_a_ir(uint8_t v) {     /* P/V reads 0 if an interrupt is being accepted */
+    rA = v;
+    rF = (uint8_t)((v & 0xA8) | (v ? 0 : 0x40) | (IFF && T % FRAME_T >= INT_LEN ? 0x04 : 0) | (rF & 1));
+}
+
+/* ---- block instructions; return 1 while a repeating form must run again ---- */
+static inline int clash_rep(int r) { clash_mode = 0; return r; }   /* [clash] mode around one LDIR step */
+static inline int ldx(int inc, int rep, uint16_t at) {
+    uint8_t v = mem[rHL], n;
+    wr(rDE, v);
+    rHL += inc; rDE += inc; rBC--;
+    if (rep && rBC) { rF = (uint8_t)((rF & 0xC1) | ((at >> 8) & 0x28) | 0x04); return 1; }
+    n = (uint8_t)(rA + v);
+    rF = (uint8_t)((rF & 0xC1) | ((n & 0x02) << 4) | (n & 0x08) | (rBC ? 0x04 : 0));
+    return 0;
+}
+static inline void outx(int inc) {   /* OUTI / OUTD, as SkoolKit's simulator: B goes down first, the port is BC */
+    uint8_t v = mem[rHL], b = (uint8_t)(rB - 1);
+    unsigned j;
+    rB = b;
+    io_out(rBC, v);
+    rHL += inc;
+    j = rL + v;
+    rF = (uint8_t)((b & 0xA8) | (b ? 0 : 0x40) | (j > 0xFF ? 0x11 : 0) | (SZ53P((j & 7) ^ b) & 0x04) | ((v & 0x80) >> 6));
+}
+static inline int cpx(int inc, int rep, uint16_t at) {
+    uint8_t v = mem[rHL];
+    int cp = rA - v, hf = (rA & 15) < (v & 15), n;
+    uint8_t f = (uint8_t)((cp & 0x80) | (hf ? 0x10 : 0) | 0x02 | (rF & 1));
+    rHL += inc; rBC--;
+    if (rep && cp && rBC) { rF = (uint8_t)(f | ((at >> 8) & 0x28) | 0x04); return 1; }
+    n = cp - hf;
+    rF = (uint8_t)(f | (cp ? 0 : 0x40) | ((n & 0x02) << 4) | (n & 0x08) | (rBC ? 0x04 : 0));
+    return 0;
+}

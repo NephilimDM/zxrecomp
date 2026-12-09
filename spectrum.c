@@ -1,0 +1,1821 @@
+/* zxrecomp runtime: the ZX Spectrum 48K around a translated program (Windows, through SDL 3:
+ * sdlx.h). Video: display file rendered once per frame, shown through video.c (OpenGL shaders,
+ * GDI if unavailable) in SDL's window. Sound: beeper edges -> SDL's audio stream, which also
+ * paces the game at 50 frames per second. Input: keyboard, plus a game controller (any SDL
+ * knows: Xbox, PlayStation, Switch...) or arrows + right Ctrl as the joystick named in
+ * game.toml [pad].
+ *
+ *   game.exe                         play
+ *   game-test.exe --test N [--input keys.bin] [--trace FROM TO]
+ *       headless: one line per frame (CRC of RAM + registers) for verify.py;
+ *       keys.bin holds the 8 keyboard half-rows to apply after each frame.
+ *   game-test.exe --check-shaders    compile every shader in shaders\ and report */
+#define WIN32_LEAN_AND_MEAN
+#include "plat.h"   /* Windows or Linux: what the runtime asks of the system itself */
+#if defined(__TINYC__) && !defined(_WIN32)
+void *__dso_handle = &__dso_handle;   /* glibc's atexit names it; gcc's crtbegin.o has it, TinyCC 0.9.27 links none */
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <math.h>
+#include "z80.h"
+#include "video.h"
+#include "sdlx.h"
+
+Pair af, bc, de, hl, ix, iy, af2, bc2, de2, hl2;
+uint16_t sp, pc;
+uint8_t rI, R7, IFF, IM;
+uint32_t Rc;
+uint64_t T, next_int;
+uint8_t mem[65536];
+uint8_t sz53p_tab[256];
+
+#define BORDER_MAX 48
+#define BORDER border_px       /* F6: 48 full (a TV's), 32 mini, 0 none; zxrecomp.ini border= */
+#define SW (256 + 2 * BORDER)  /* the frame: screen and border */
+#define SH (192 + 2 * BORDER)
+#define SCALE 3
+#define RATE 44100
+#define SAMPLES 882            /* RATE / 50 */
+#define NBUF 4                 /* frames of sound queued at most: the game waits for the stream below that */
+#define MAXEV 16384
+#define VOLUME 6000
+
+static const uint32_t palette[16] = {   /* 0xAARRGGBB, opaque: some shaders read alpha */
+    0xFF000000, 0xFF0000D7, 0xFFD70000, 0xFFD700D7, 0xFF00D700, 0xFF00D7D7, 0xFFD7D700, 0xFFD7D7D7,
+    0xFF000000, 0xFF0000FF, 0xFFFF0000, 0xFFFF00FF, 0xFF00FF00, 0xFF00FFFF, 0xFFFFFF00, 0xFFFFFFFF };
+
+/* Spectrum half-rows (port address bits 8-15) x 5 keys; up to 2 PC keys each (SDL key codes: by the
+ * key's label in the keyboard's layout, as Windows' VK codes were). */
+static const SDL_Keycode keymap[8][5][2] = {
+    { {SDLK_LSHIFT, SDLK_RSHIFT}, {SDLK_Z}, {SDLK_X}, {SDLK_C}, {SDLK_V} },
+    { {SDLK_A}, {SDLK_S}, {SDLK_D}, {SDLK_F}, {SDLK_G} },
+    { {SDLK_Q}, {SDLK_W}, {SDLK_E}, {SDLK_R}, {SDLK_T} },
+    { {SDLK_1}, {SDLK_2}, {SDLK_3}, {SDLK_4}, {SDLK_5} },
+    { {SDLK_0}, {SDLK_9}, {SDLK_8}, {SDLK_7}, {SDLK_6} },
+    { {SDLK_P}, {SDLK_O}, {SDLK_I}, {SDLK_U}, {SDLK_Y} },
+    { {SDLK_RETURN, SDLK_KP_ENTER}, {SDLK_L}, {SDLK_K}, {SDLK_J}, {SDLK_H} },
+    { {SDLK_SPACE}, {SDLK_LCTRL}, {SDLK_M}, {SDLK_N}, {SDLK_B} },
+};
+
+/* Joystick (a game controller, or arrows + right Ctrl) -> the game's interface (game_joystick).
+ * Keyboard joysticks press keys (row*8+bit) for left, right, down, up, fire; type 4 ("keys")
+ * presses the ones [pad] names for each direction (game_joy_keys), for games without joystick. */
+enum { J_LEFT = 1, J_RIGHT = 2, J_DOWN = 4, J_UP = 8, J_FIRE = 16 };
+static const uint8_t joy_keys[4][5] = {
+    { 0 },                                         /* Kempston: port $1F instead */
+    { 4*8+4, 4*8+3, 4*8+2, 4*8+1, 4*8+0 },         /* Sinclair 1: 6 7 8 9 0 */
+    { 3*8+0, 3*8+1, 3*8+2, 3*8+3, 3*8+4 },         /* Sinclair 2: 1 2 3 4 5 */
+    { 3*8+4, 4*8+2, 4*8+4, 4*8+3, 4*8+0 },         /* Cursor: 5 8 6 7 0 */
+};
+static const WORD pad_buttons[8] = { XINPUT_GAMEPAD_A, XINPUT_GAMEPAD_B, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y,
+    XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER, XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_BACK };
+
+static SDL_Window *wnd;
+static SDL_Gamepad *pad;   /* the first controller connected */
+static int gl_ok;
+static int border_px = 32;
+static const char *border_name(void) { return border_px == 48 ? "full" : border_px ? "mini" : "none"; }
+static uint32_t pix[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+static uint8_t border, keyrow[8], kempston;
+static unsigned frame_no, test_frames, trace_from, trace_to;
+static const char *dump_path;
+/* --report (trace build): per instruction, [0] screen bytes written, [1] pixels it turned on,
+ * [2] attribute writes, [3] of those, onto a cell with pixels drawn since its last attribute
+ * write. clash_report.py turns this into candidates for game.toml [clash]. */
+static uint32_t (*report)[4];
+static uint8_t drawn[768];
+static unsigned shot_frame, shot_every;   /* --shot N PREFIX: frame N as PREFIX-orig.bmp and PREFIX-fix.bmp;
+                                             --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp... */
+static const char *shot_prefix;
+static FILE *test_in;
+static SDL_AudioStream *aout;
+static int aout_max = (NBUF - 1) * SAMPLES;   /* samples queued at most before the game waits (open_audio) */
+static int64_t ev_t[MAXEV];     /* beeper edges: T-state, new level */
+static uint8_t ev_v[MAXEV], speaker, aud_level;
+static int nev;
+
+#ifdef _WIN32
+static HWND hwnd(void) {   /* SDL's window's own handle: message boxes, GDI */
+    return wnd ? (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(wnd), SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL) : NULL;
+}
+#endif
+static void die(const char *msg) {
+    fprintf(stderr, "%s\n", msg);
+#ifdef _WIN32
+    if (!test_frames) MessageBoxA(hwnd(), msg, game_title, MB_ICONERROR);
+#endif
+    exit(1);
+}
+
+#define X(f) __typeof__(sdl_##f) sdl_##f;   /* sdlx.h: SDL's functions, from SDL3.dll */
+SDL_FUNCS
+#undef X
+int sdl_load(void) {
+    char path[MAX_PATH];
+    HMODULE m;
+    video_beside(SDL_LIB, path);
+    if (!(m = LoadLibraryA(path))) return 0;
+#define X(f) if (!(*(FARPROC *)&sdl_##f = GetProcAddress(m, #f))) return 0;
+    SDL_FUNCS
+#undef X
+    return 1;
+}
+void bad_pc(uint16_t a) {
+    char s[128];
+    sprintf(s, "No translated code at $%04X.\nAdd it to entry_points in game.toml.", a);
+    die(s);
+}
+void smc_hit(uint16_t a, uint8_t v) {
+    char s[160];
+    sprintf(s, "The program rewrote its own code at $%04X (with $%02X).\nList it under [smc] in game.toml.", a, v);
+    die(s);
+}
+static uint16_t cur_pc;   /* trace builds: the instruction running (for --report) */
+uint16_t watch_lo, watch_hi;   /* --watch lo hi: count the writes into [lo, hi) per instruction */
+static uint32_t (*watch)[2];
+void watch_write(uint16_t a, uint8_t v) {
+    if (!watch) return;
+    watch[cur_pc][0]++;
+    for (uint8_t set = (uint8_t)(v & ~mem[a]); set; set &= set - 1) watch[cur_pc][1]++;
+}
+void trace(uint16_t a) {
+    cur_pc = a;
+    if (frame_no >= trace_from && frame_no < trace_to)
+        printf("%04x %04x %04x %04x %04x %04x %04x %04x %llu\n", a, rAF, rBC, rDE, rHL, rIX, rIY, rSP,
+               (unsigned long long)T);
+}
+
+/* ---- music on an instrument (F7, for games with [audio] in game.toml) ----
+ * [audio.notes] marks the instructions where the game's music starts a note, with C
+ * expressions for each voice's pitch (Hz) and length (T-states); [audio] mute marks the
+ * music's own OUTs, whose beeper edges are left out while an instrument plays. Sound effects
+ * stay on the beeper. Notes are mixed into the same frame as the beeper, by T-state. */
+enum { INSTR_BEEPER, INSTR_PIANO, INSTR_SYNTH, INSTR_GUITAR, INSTRUMENTS };
+static const char *const instr_names[INSTRUMENTS] = { "beeper", "piano", "synth", "guitar" };
+static int instrument;
+uint8_t audio_mute;
+#define MAXNOTE 512
+#define NVOICE 4
+#define HOLD 350000        /* legato: the same pitch again within 0.1 s carries the note on */
+#define MUSIC_VOLUME 7000
+#define PI 3.14159265358979
+typedef struct { int64_t t; float hz; uint32_t len; uint8_t voice, legato, sfx; } Note;   /* sfx: an effect, hz its parameter */
+#define KS_MAX 1024        /* guitar: string delay line, enough for 43 Hz */
+typedef struct {
+    double hz, ph[6], lp;
+    int64_t start, end;
+    int on;
+    double ks[KS_MAX], ap_c, ap_x, ap_y;   /* guitar: the string, its tuning allpass */
+    int ks_n, ks_pos;
+} Voice;
+static Note notes[MAXNOTE];
+static int nnotes;
+static Voice voices[NVOICE];
+void audio_note(int voice, double hz, double len, int legato) {
+    if (!instrument || voice < 0 || voice >= NVOICE || nnotes >= MAXNOTE) return;
+    notes[nnotes].t = (int64_t)T;
+    notes[nnotes].hz = (float)hz;
+    notes[nnotes].len = (uint32_t)len;
+    notes[nnotes].voice = (uint8_t)voice;
+    notes[nnotes].sfx = 0;
+    notes[nnotes++].legato = (uint8_t)legato;
+}
+
+/* Sound effects drawn instead of the beeper's ([audio.effects]): a laser zap, explosions, a
+ * rocket engine, drums. A rumble goes on while the game keeps calling for it. */
+enum { SFX_LASER = 1, SFX_EXPLOSION, SFX_BIG_EXPLOSION, SFX_RUMBLE, SFX_KICK, SFX_SNARE, SFX_TOM, SFX_HAT, SFX_MACHINE_KICK, SFX_MACHINE_SNARE };
+typedef struct { int kind; int64_t start, end; double param, ph, ph2, lp, lp2; uint32_t rnd; } Sfx;
+#define NSFX 6
+static Sfx sfx[NSFX];
+uint8_t audio_muting;   /* between [audio] mute_on and mute_off instructions */
+void audio_sfx(int kind, double param) {
+    if (!instrument || nnotes >= MAXNOTE) return;
+    memset(&notes[nnotes], 0, sizeof notes[nnotes]);
+    notes[nnotes].t = (int64_t)T;
+    notes[nnotes].hz = (float)param;
+    notes[nnotes++].sfx = (uint8_t)kind;
+}
+static void sfx_event(const Note *n) {
+    Sfx *s = NULL;
+    for (int i = 0; i < NSFX && n->sfx == SFX_RUMBLE; i++)   /* the engine still running: keep it on */
+        if (sfx[i].kind == SFX_RUMBLE && n->t < sfx[i].end + HOLD) { sfx[i].end = n->t + HOLD; sfx[i].param = n->hz; return; }
+    for (int i = 0; i < NSFX && !s; i++)
+        if (!sfx[i].kind) s = &sfx[i];
+    if (!s) {   /* all busy: the oldest makes way */
+        s = &sfx[0];
+        for (int i = 1; i < NSFX; i++) if (sfx[i].start < s->start) s = &sfx[i];
+    }
+    memset(s, 0, sizeof *s);
+    s->kind = n->sfx;
+    s->start = n->t;
+    s->end = n->t + HOLD;
+    s->param = n->hz;
+    s->rnd = 0x9E3779B9u ^ (uint32_t)n->t;
+}
+static double noise(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return (*r >> 8) / 8388608.0 - 1; }
+static double sfx_sample(Sfx *s, int64_t now) {
+    double t = (now - s->start) / 3500000.0, f, a, env;
+    if (now < s->start) return 0;
+    if (s->kind == SFX_LASER) {   /* a zap falling from 2.4 kHz to 350 Hz */
+        if (t > 0.25) { s->kind = 0; return 0; }
+        f = 350 + 2100 * exp(-t / 0.035);
+        s->ph += f / RATE;
+        s->ph -= floor(s->ph);
+        return ((s->ph < 0.5 ? 0.5 : -0.5) + 0.5 * sin(2 * PI * s->ph)) * exp(-t / 0.05) * 0.5;
+    }
+    if (s->kind == SFX_EXPLOSION || s->kind == SFX_BIG_EXPLOSION) {   /* noise, a closing low-pass, a falling thump */
+        double big = s->kind == SFX_BIG_EXPLOSION ? 2.0 : 1.0;
+        if (t > big) { s->kind = 0; return 0; }
+        f = 120 + 3500 * exp(-t / (0.08 * big));
+        a = 1 - exp(-2 * PI * f / RATE);
+        s->lp += a * (noise(&s->rnd) - s->lp);
+        s->ph += (40 + 60 * exp(-t / 0.08)) / RATE;
+        env = (t < 0.003 ? t / 0.003 : 1) * exp(-t / (0.16 * big));
+        return (s->lp * 1.6 * env + sin(2 * PI * s->ph) * 0.5 * exp(-t / (0.12 * big))) * 0.5;
+    }
+    if (s->kind == SFX_KICK || s->kind == SFX_TOM) {   /* drums: a sine falling in pitch (the tom higher), a click */
+        int tom = s->kind == SFX_TOM;
+        if (t > 0.4) { s->kind = 0; return 0; }
+        f = (tom ? 110 : 48) + (tom ? 140 : 110) * exp(-t / (tom ? 0.06 : 0.03));
+        s->ph += f / RATE;
+        s->ph -= floor(s->ph);
+        return (sin(2 * PI * s->ph) * exp(-t / (tom ? 0.16 : 0.12)) + (t < 0.004 ? noise(&s->rnd) * 0.4 : 0)) * 0.7;
+    }
+    if (s->kind == SFX_SNARE) {   /* noise above about 1 kHz (the low part taken away) and a 185 Hz body */
+        double x;
+        if (t > 0.3) { s->kind = 0; return 0; }
+        x = noise(&s->rnd);
+        s->lp += 0.15 * (x - s->lp);
+        s->ph += 185.0 / RATE;
+        s->ph -= floor(s->ph);
+        return ((x - s->lp) * exp(-t / 0.07) * 0.6 + sin(2 * PI * s->ph) * exp(-t / 0.04) * 0.4) * 0.7;
+    }
+    if (s->kind == SFX_MACHINE_KICK) {   /* a drum machine's: a clean sine diving from 170 to 48 Hz, a little drive */
+        if (t > 0.5) { s->kind = 0; return 0; }
+        f = 48 + 122 * exp(-t / 0.025);
+        s->ph += f / RATE;
+        s->ph -= floor(s->ph);
+        return tanh(1.8 * sin(2 * PI * s->ph) * exp(-t / 0.22)) / tanh(1.8) * 0.75;
+    }
+    if (s->kind == SFX_MACHINE_SNARE) {   /* a drum machine's: two tuned sines and bright noise, all short */
+        double x;
+        if (t > 0.25) { s->kind = 0; return 0; }
+        x = noise(&s->rnd);
+        s->lp += 0.3 * (x - s->lp);
+        s->ph += 180.0 / RATE;
+        s->ph -= floor(s->ph);
+        s->ph2 += 330.0 / RATE;
+        s->ph2 -= floor(s->ph2);
+        return ((sin(2 * PI * s->ph) * 0.6 + sin(2 * PI * s->ph2) * 0.4) * exp(-t / 0.03) * 0.5
+                + (x - s->lp) * exp(-t / 0.06) * 0.6) * 0.7;
+    }
+    if (s->kind == SFX_HAT) {   /* a closed hi-hat: bright noise, short */
+        double x;
+        if (t > 0.12) { s->kind = 0; return 0; }
+        x = noise(&s->rnd);
+        s->lp += 0.5 * (x - s->lp);
+        return (x - s->lp) * exp(-t / 0.02) * 0.45;
+    }
+    if (s->kind == SFX_RUMBLE) {   /* the engine: low noise, brighter for a smaller parameter */
+        double rel = now > s->end ? (now - s->end) / 3500000.0 : 0;
+        if (rel > 0.3) { s->kind = 0; return 0; }
+        f = 180 + (128 - s->param) * 6;
+        a = 1 - exp(-2 * PI * f / RATE);
+        s->lp += a * (noise(&s->rnd) - s->lp);
+        s->lp2 += a * (s->lp - s->lp2);
+        return s->lp2 * 2.5 * exp(-rel / 0.08) * (t < 0.05 ? t / 0.05 : 1);
+    }
+    return 0;
+}
+static void voice_event(const Note *n) {
+    Voice *v = &voices[n->voice];
+    if (n->hz <= 0) { if (v->on && v->end > n->t) v->end = n->t; return; }   /* a rest */
+    if (n->legato && v->on && v->hz == n->hz && n->t < v->end + HOLD) { v->end = n->t + n->len; return; }
+    memset(v, 0, sizeof *v);
+    v->hz = n->hz;
+    v->start = n->t;
+    v->end = n->t + n->len;
+    v->on = 1;
+}
+static double blep(double t, double dt) {   /* polyBLEP: takes the aliasing edge off a sawtooth */
+    if (t < dt) { t /= dt; return t + t - t * t - 1; }
+    if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
+    return 0;
+}
+static double voice_sample(Voice *v, int64_t now) {   /* now in T-states */
+    static const double part[6] = { 1, 0.406, 0.240, 0.165, 0.123, 0.097 };   /* k^-1.3 */
+    double age = (now - v->start) / 3500000.0, rel = now > v->end ? (now - v->end) / 3500000.0 : 0, s = 0, env;
+    double tau = instrument == INSTR_PIANO ? 0.12 : 0.15;
+    if (now < v->start) return 0;
+    if (rel > 6 * tau) { v->on = 0; return 0; }
+    env = (age < 0.004 ? age / 0.004 : 1) * exp(-rel / tau);
+    if (instrument == INSTR_GUITAR) {   /* Karplus-Strong: a burst of noise round a delay line one period long */
+        double x, y;
+        if (!v->ks_n) {   /* pluck */
+            double len = RATE / v->hz - 0.5, frac;   /* the averaging filter adds half a sample */
+            static uint32_t seed = 12345;
+            double prev = 0;
+            if (len < 2) len = 2;
+            if (len > KS_MAX - 1) len = KS_MAX - 1;
+            v->ks_n = (int)len;
+            frac = len - v->ks_n;
+            v->ap_c = (1 - frac) / (1 + frac);   /* first-order allpass: the fraction of a sample */
+            for (int i = 0; i < v->ks_n; i++) {   /* noise, a little smoothed: pick near the middle */
+                double r;
+                seed = seed * 1664525 + 1013904223;
+                r = (seed >> 8) / 8388608.0 - 1;
+                v->ks[i] = 0.5 * (r + prev);
+                prev = r;
+            }
+        }
+        x = v->ks[v->ks_pos];
+        y = v->ap_c * x + v->ap_x - v->ap_c * v->ap_y;   /* tuned output */
+        v->ap_x = x;
+        v->ap_y = y;
+        /* feedback: average with the next sample (string losses); damped fast once the note is off */
+        v->ks[v->ks_pos] = 0.5 * (x + v->ks[(v->ks_pos + 1) % v->ks_n]) * (rel > 0 ? 0.9985 : 0.99999);
+        v->ks_pos = (v->ks_pos + 1) % v->ks_n;
+        return y * (rel > 0 ? exp(-rel / 0.08) : 1) * 0.9;
+    }
+    if (instrument == INSTR_PIANO) {   /* slightly stretched partials, the higher ones dying sooner */
+        for (int k = 1; k <= 6; k++) {
+            double f = v->hz * k * sqrt(1 + 0.0004 * k * k);
+            if (f > RATE / 2) break;
+            v->ph[k - 1] += 2 * PI * f / RATE;
+            s += sin(v->ph[k - 1]) * part[k - 1] * exp(-age * (0.7 + 0.5 * k));
+        }
+        return s * env * 0.55;
+    }
+    for (int k = 0; k < 2; k++) {   /* synth: two sawtooths 7 cents apart through a closing low-pass */
+        double dt = v->hz * (k ? 1.004 : 1.0) / RATE;
+        v->ph[k] += dt;
+        v->ph[k] -= floor(v->ph[k]);
+        s += 2 * v->ph[k] - 1 - blep(v->ph[k], dt);
+    }
+    {
+        double fc = 900 + 2100 * exp(-age / 0.25), a = 1 - exp(-2 * PI * fc / RATE);
+        v->lp += a * (s * 0.5 - v->lp);
+    }
+    return v->lp * env * (0.7 + 0.3 * exp(-age / 0.3)) * 0.6;
+}
+
+/* ---- ports ---- */
+uint8_t io_in(uint16_t port) {
+    uint8_t v = 0x1F;
+    if ((uint8_t)port == 0x1F && game_joystick == 0) return kempston;   /* 000FUDLR */
+    if (port & 1) return 0xFF;
+    for (int r = 0; r < 8; r++)
+        if (!(port & (0x100 << r))) v &= keyrow[r];
+    return v | 0xE0;
+}
+void io_out(uint16_t port, uint8_t v) {
+    uint8_t s = (v >> 4) & 1;
+    if (port & 1) return;
+    border = v & 7;
+    if ((audio_mute || audio_muting) && instrument) return;   /* played on the instrument instead */
+    if (s != speaker && nev < MAXEV) { ev_t[nev] = (int64_t)T; ev_v[nev++] = s; }
+    speaker = s;
+}
+
+/* ---- colour clash fix (F3, for games with [clash] in game.toml) ----
+ * The game's memory is untouched: a colour per pixel is kept here and used only to draw.
+ * game.toml [clash] marks instructions (clash_mode while they run):
+ *   sprite_colour  attribute writes that colour just the pixels drawn since the previous
+ *                  sprite was coloured (the sprite itself)
+ *   sprite_draw    pixels they turn on take clash_ink, set by [clash.ink]
+ *   sprite_xor     sprites drawn with XOR: each pixel keeps the XOR of the ids ([clash] sprite_id,
+ *                  clash_id) of the sprites that flipped it, on or off, and shows the colour its id
+ *                  last drew with: overlapping sprites part with their own colours, even when one
+ *                  changes colour between drawing and erasing itself; with no id left a pixel is
+ *                  as before (px_base), and attribute writes leave it alone while it has one
+ *   ignore        attribute writes left out (the game's own sprite colouring)
+ *   scroll        the screen copied onto itself (LDIR, LDDR): the pixels keep their colours
+ * Every other attribute write colours its whole cell, as on the Spectrum, and makes its
+ * pixels background: those keep their colour when they reappear where a sprite was. */
+enum { PX_KNOWN = 0x10, PX_BG = 0x20, PX_PUNCHED = 0x40, PX_BLIT = 0x80 };   /* low 4 bits: colour 0-15 */
+#define PX_COVER (PX_BG | PX_PUNCHED)   /* a clear pixel of a copied sprite: paper that hides the [backgrounds] picture */
+#define PX_PAINT (PX_BLIT | PX_PUNCHED)   /* a clear pixel shown in its own colour ([clash.cells]); with PX_BG as paper */
+uint8_t clash_mode, clash_ink, clash_buffer, clash_bits, clash_cover, clash_id, clash_keep;
+uint16_t clash_src;
+static uint8_t px_id[192 * 256], id_ink[256];   /* sprite_xor: XOR of the ids per pixel; each id's colour */
+static uint8_t px_cov[192 * 256];   /* [clash] solid: XOR of the ids whose cover (silhouette) holds each pixel */
+static uint8_t px_base[192 * 256];   /* sprite_xor: the pixel as it was before sprites flipped it (px_id 0) */
+int bg_phase;   /* [backgrounds] on / off: phase (default 1) after an on instruction, 0 after an off one */
+/* Games that build each frame in a buffer from a copy of the screen without sprites (Manic
+ * Miner) name that copy in [clash] buffer, and the instructions after which the screen shows
+ * it (buffer_on, buffer_off). [clash.sprite_bits] instructions write sprites into the frame
+ * buffer: their bits are marked here per pixel, with the sprite's colour ([clash.ink]) or
+ * SPR_CELL (the cell's). On the screen a sprite pixel has its sprite's colour, so a sprite
+ * stays in front; another set pixel that is set in the copy too is background and takes the
+ * copy's ink; the rest keep the cell's ink.
+ * Games that draw everything into a frame buffer of their own layout and copy parts of it to
+ * the screen (Alien 8) mark the sprites the same way ([clash.sprite_bits], buffer[3] is the
+ * frame buffer) and name the copying instructions in [clash] blit (mode 5): a pixel copied
+ * from the frame buffer takes the colour its sprite left there (PX_BLIT: the cell's attribute
+ * writes leave it alone). */
+enum { SPR_COLOUR = 0x10, SPR_CELL = 0x20, SPR_COVER = 0x40 };   /* low 4 bits: colour 0-15; COVER: under a sprite, clear */
+static uint8_t tint_old[65536], tint_new[65536], tint_on[65536];
+static uint8_t cell_bg[768], cell_bg_on[768];   /* the colour the last tint_copy gave each cell's background */   /* [clash] tint: an attribute buffer's cells before a sprite's colour */
+static uint8_t spr_work[6144 * 8], spr_shown[6144 * 8];   /* per pixel of the frame buffer / on the screen */
+void clash_buffer_clear(void) { memset(spr_work, 0, sizeof spr_work); }
+void clash_buffer_shown(void) { memcpy(spr_shown, spr_work, sizeof spr_shown); }
+static int clash_on, in_colour, paused, start_full;   /* starts with the original colours, in a window */
+static uint8_t px[192 * 256], cell_paper[768];
+static uint32_t px_batch[192 * 256], batch = 1, colour_batch;   /* batch a pixel was drawn in; 0 = coloured */
+
+static uint8_t ink_of(uint8_t at) { return (uint8_t)((at & 7) | ((at >> 3) & 8)); }
+static uint16_t row_addr(int y, int col) {
+    return (uint16_t)(0x4000 | ((y & 0xC0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | col);
+}
+static void colour_cell(int c, uint8_t at) {
+    int y0 = (c >> 5) * 8, col = c & 31;
+    /* [clash] repaint: a cell given another paper is something else now (Mikie's high scores printed over a
+       teacher): the pixels a sprite left lit take its ink */
+    int keep = !game_clash_repaint || cell_paper[c] == ((at >> 3) & 15);
+    cell_paper[c] = (at >> 3) & 15;
+    for (int y = y0; y < y0 + 8; y++) {
+        uint8_t bits = mem[row_addr(y, col)];
+        for (int i = 0; i < 8; i++) {
+            int p = y * 256 + col * 8 + i;
+            if (px_id[p]) continue;   /* a sprite_xor sprite's pixel, or a background one it turned off: its own */
+            px[p] = !(bits & (0x80 >> i)) ? (px[p] == PX_COVER ? PX_COVER : 0)   /* cleared pixels forget, but for a sprite's */
+                  : (px[p] & PX_BLIT) && keep ? px[p] : (uint8_t)(PX_KNOWN | PX_BG | ink_of(at));
+            px_batch[p] = 0;
+        }
+    }
+}
+static void report_write(uint16_t a, uint8_t v) {
+    uint32_t *r = report[cur_pc];
+    if (a < 0x5800) {
+        uint8_t set = (uint8_t)(v & ~mem[a]);
+        int y = ((a >> 5) & 0xC0) | ((a >> 8) & 7) | ((a >> 2) & 0x38);
+        r[0]++;
+        for (; set; set &= set - 1) r[1]++;
+        if (v & ~mem[a]) drawn[(y >> 3) * 32 + (a & 31)] = 1;
+    } else {
+        r[2]++;
+        if (drawn[a - 0x5800]) r[3]++;
+        drawn[a - 0x5800] = 0;
+    }
+}
+void screen_write(uint16_t a, uint8_t v) {
+    if (clash_mode == 4 || clash_mode == 13) {   /* a sprite into the frame buffer ([clash.sprite_bits]) */
+        uint16_t o = (uint16_t)(a - game_clash_buffer[3]);
+        uint8_t mark = clash_ink == 0xFF ? SPR_CELL : (uint8_t)(SPR_COLOUR | ink_of(clash_ink));
+        if (o < sizeof spr_work / 8)
+            for (int i = 0; i < 8; i++)
+                if (clash_bits & (0x80 >> i)) spr_work[o * 8 + i] = mark;
+                else if (clash_cover & (0x80 >> i)) spr_work[o * 8 + i] = SPR_COVER;
+                else if (clash_mode == 13) spr_work[o * 8 + i] = 0;   /* [clash] replace: the whole byte drawn anew
+                    (Bruce Lee's tiles back under a character): its old marks go, else a cover left a black trail */
+        return;
+    }
+    if (clash_mode == 10) {   /* [clash] tint: a sprite's colour given to a cell of an attribute buffer: its colour
+                                 before and after, for tint_copy */
+        tint_old[a] = mem[a]; tint_new[a] = v; tint_on[a] = 1;
+        return;
+    }
+    if (clash_mode == 6) {   /* the game clears part of the frame buffer ([clash] erase): its marks go */
+        uint16_t o = (uint16_t)(a - game_clash_buffer[3]);
+        if (o < sizeof spr_work / 8) memset(spr_work + o * 8, 0, 8);
+        return;
+    }
+    if (report) { report_write(a, v); return; }
+    if ((test_frames && !shot_frame && !shot_every) || !game_clash) return;
+    if (a < 0x5800) {
+        int y = ((a >> 5) & 0xC0) | ((a >> 8) & 7) | ((a >> 2) & 0x38), p = y * 256 + (a & 31) * 8;
+        int c = (y >> 3) * 32 + (a & 31);
+        if (clash_mode == 12) {   /* [clash] redraw: a store that draws the whole byte anew (Saboteur II's picture after a
+                                     mission): what its pixels were forgotten, then as any write (else pixels lit before
+                                     and after kept the colours of the screen before) */
+            memset(px + p, 0, 8); memset(px_id + p, 0, 8); memset(px_cov + p, 0, 8); memset(px_batch + p, 0, 8 * sizeof *px_batch);
+            clash_mode = 0;
+        }
+        if (clash_mode == 9) {   /* sprite_draw with [clash.sprite_bits] (Mikie, which ORs its background back over
+            the sprites): the sprite's own pixels take its ink where the background is lit too, so it stays in
+            front; the rest of its cover forgets (the background's colour); clash_ink 0xFF (or other paper): all */
+            int own = clash_ink != 0xFF && ((clash_ink >> 3) & 7) == (cell_paper[c] & 7);
+            for (int i = 0; i < 8; i++, p++)
+                if (clash_cover & (0x80 >> i)) {
+                    px[p] = own && (clash_bits & v & (0x80 >> i)) ? (uint8_t)(PX_KNOWN | PX_BLIT | ink_of(clash_ink)) : 0;
+                    px_batch[p] = 0;
+                }
+            return;
+        }
+        if (clash_mode == 8) {   /* scroll: the screen copied onto itself (clash_src), its pixels' colours with it */
+            uint16_t s = clash_src;
+            if (s >= 0x4000 && s < 0x5800) {
+                int q = ((((s >> 5) & 0xC0) | ((s >> 8) & 7) | ((s >> 2) & 0x38)) * 256) + (s & 31) * 8;
+                memmove(px + p, px + q, 8); memmove(px_id + p, px_id + q, 8); memmove(px_base + p, px_base + q, 8);
+                memset(px_batch + p, 0, 8 * sizeof *px_batch);
+            }
+            return;
+        }
+        if (clash_mode == 5) {   /* blit: from the frame buffer at clash_src (HL for LDIR), with its pixels' colours */
+            uint16_t o = (uint16_t)(clash_src - game_clash_buffer[3]);
+            for (int i = 0; i < 8; i++, p++) {
+                uint8_t s = o < sizeof spr_work / 8 && (v & (0x80 >> i)) ? spr_work[o * 8 + i] : 0;
+                px[p] = (s & SPR_COLOUR) ? (uint8_t)(PX_KNOWN | PX_BLIT | (s & 15))
+                      : !(v & (0x80 >> i)) && o < sizeof spr_work / 8 && (spr_work[o * 8 + i] & SPR_COVER) ? PX_COVER
+                      : (v & (0x80 >> i)) && cell_bg_on[c] ? (uint8_t)(PX_KNOWN | PX_BG | ink_of(cell_bg[c])) : 0;
+                px_batch[p] = 0;
+            }
+            return;
+        }
+        uint8_t set = (uint8_t)(v & ~mem[a]);
+        /* sprite_draw: the sprite's ink where the cell has the sprite's paper; on other paper
+         * (sky, panels) the game's own colours stay; clash_ink 0xFF: the cell's colour too */
+        uint8_t ink = ink_of((clash_mode == 2 || clash_mode == 7) && clash_ink != 0xFF && ((clash_ink >> 3) & 7) == (cell_paper[c] & 7) ? clash_ink : mem[0x5800 + c]);
+        uint8_t clr = (uint8_t)(mem[a] & ~v);
+        in_colour = 0;   /* drawing again: the next sprite colour write starts a new batch */
+        /* sprite_xor; with [clash] solid, id 0 is a sprite with no colour of its own: drawn as an unlisted one,
+           but the ids of the sprites it crosses kept (else those were left behind when they erased themselves) */
+        if (clash_mode == 7 && (clash_id || !game_clash_solid)) {
+            uint8_t flip = (uint8_t)(mem[a] ^ v);
+            if (game_clash_solid)   /* drawn and erased with the same cover: it comes and goes with the sprite */
+                for (int i = 0; i < 8; i++)
+                    if (clash_cover & (0x80 >> i)) px_cov[p + i] ^= clash_id;
+            id_ink[clash_id] = ink;
+            for (int i = 0; i < 8; i++, p++)
+                if (flip & (0x80 >> i)) {
+                    if (!px_id[p])   /* an unlit pixel is no background (but a sprite's paper) */
+                        px_base[p] = !(mem[a] & (0x80 >> i)) && (px[p] & PX_BG) && px[p] != PX_COVER ? 0 : px[p];
+                    px_id[p] ^= clash_id;   /* back to none: as before; background keeps its colour */
+                    px[p] = !px_id[p] || (px_base[p] & PX_BG) ? px_base[p] : (uint8_t)(PX_KNOWN | id_ink[px_id[p]]);
+                    px_batch[p] = 0;
+                }
+            return;
+        }
+        for (int i = 0; i < 8; i++, p++) {
+            /* a sprite drawn with XOR turns off another sprite's pixels and turns them on again
+             * when it erases itself: those keep their own colour */
+            if (clash_mode == 2 && (clr & (0x80 >> i)) && (px[p] & (PX_KNOWN | PX_BG)) == PX_KNOWN && (px[p] & 15) != ink)
+                px[p] |= PX_PUNCHED;
+            if (!clash_mode && ((clr & (0x80 >> i)) || !v) && (px_id[p] || (px[p] & (PX_KNOWN | PX_BG)) == PX_KNOWN))
+                px[p] = px_id[p] = 0;   /* a sprite's pixel wiped by something else (or its byte cleared): forgotten */
+            if (!clash_mode && !v) px_cov[p] = 0;   /* (clash_mode 7 here: a solid game's id 0, which keeps both) */
+            /* sprite_draw lighting a pixel marked lit background: a stale mark (the game cleared it
+               without the fix seeing it, Pssst's flower at the end of a round): the sprite's now */
+            if (!(set & (0x80 >> i)) || ((px[p] & PX_BG) && !(clash_mode == 2 && (px[p] & PX_KNOWN)))) continue;
+            if (clash_mode == 2 && (px[p] & PX_PUNCHED)) { px[p] &= ~PX_PUNCHED; continue; }
+            /* sprite_draw pixels already have their colour; one of their own (not the cell's, 0xFF)
+               stays when the game then colours the cell for something else (Pssst's shelf under a can) */
+            px[p] = (uint8_t)(PX_KNOWN | ink | (clash_mode == 2 && clash_ink != 0xFF ? PX_BLIT : 0));
+            px_batch[p] = clash_mode == 2 ? 0 : batch;
+        }
+    } else if (clash_mode == 11) {   /* [clash] tint_copy: a tinted cell copied from the buffer (clash_src) shows its
+                                        background in the ink it had before; its sprites' pixels keep their own */
+        uint16_t s = clash_src;   /* still the tinted value (a cell the game leaves tinted is not tinted again) */
+        if (tint_on[s] && v != tint_new[s]) tint_on[s] = 0;   /* something else since: the game's colour */
+        uint8_t at = tint_on[s] ? (uint8_t)((v & 0xF8) | (tint_old[s] & 7)) : v;
+        colour_cell(a - 0x5800, at);
+        cell_bg[a - 0x5800] = at; cell_bg_on[a - 0x5800] = 1;   /* for the next blit of its pixels */
+    } else if (clash_mode == 3) {
+        return;   /* ignore: replaced by the per-pixel colours */
+    } else if (clash_mode == 8) {   /* scroll: the attributes copied too, the cell's paper with them */
+        if (clash_src >= 0x5800 && clash_src < 0x5B00) cell_paper[a - 0x5800] = cell_paper[clash_src - 0x5800];
+    } else if (clash_mode == 1) {
+        int c = a - 0x5800, y0 = (c >> 5) * 8, x0 = (c & 31) * 8;
+        if (!in_colour) { colour_batch = batch++; in_colour = 1; }
+        for (int y = y0; y < y0 + 8; y++)
+            for (int p = y * 256 + x0; p < y * 256 + x0 + 8; p++)
+                if (px_batch[p] == colour_batch) { px[p] = (uint8_t)(PX_KNOWN | ink_of(v)); px_batch[p] = 0; }
+    } else {
+        colour_cell(a - 0x5800, v);
+    }
+}
+
+/* [clash.cells] (The Trap Door): the screen is drawn from a map of tiles, one tile per cell
+ * (game_cells: two maps of 32 x 20 cells, 3 bytes each: tile set, tile, attribute). A tile
+ * written over another keeps the one under it here; where the game then took that one's ink
+ * for the new cell's paper (a sprite over a striped floor shows a solid block), the fix shows
+ * the tile under it instead, its ink where it has pixels, its paper elsewhere. */
+static uint8_t cell_under[2][640][3];   /* tile set (0: none), tile, attribute */
+void cells_write(uint16_t a, uint8_t set) {   /* the game is about to write a tile set at a */
+    (void)set;
+    for (int m = 0; m < 2; m++) {
+        unsigned o = (uint16_t)(a - game_cells[m]);
+        if (o < 640 * 3 && o % 3 == 0)
+            memcpy(cell_under[m][o / 3], mem + a, 3);   /* what is there now (set 0 after the clear: none) */
+    }
+}
+void cells_draw(uint16_t scr, uint16_t att, uint8_t v) {   /* byte v of a cell's tile about to go to scr */
+    int c = att - 0x5800, m = game_cells_current() & 1;
+    int y = ((scr >> 5) & 0xC0) | ((scr >> 8) & 7) | ((scr >> 2) & 0x38), p = y * 256 + (scr & 31) * 8;
+    for (int i = 0; i < 8; i++)
+        if ((px[p + i] & (PX_PAINT | PX_KNOWN)) == PX_PAINT) px[p + i] = 0;   /* this cell's last painting */
+    if (c < 0 || c >= 640 || !cell_under[m][c][0])
+        return;
+    const uint8_t *u = cell_under[m][c];
+    uint8_t ink = u[2] & 7, pap = (u[2] >> 3) & 7, top = mem[(uint16_t)(game_cells[m] + c * 3 + 2)];
+    if (!(u[2] & 0x40) || ((top >> 3) & 7) != ink || ink == pap)
+        return;   /* the game kept the paper: nothing borrowed */
+    uint8_t b = mem[(uint16_t)(mem[(uint16_t)(game_cells_sets + 2 * u[0])] + 256 * mem[(uint16_t)(game_cells_sets + 2 * u[0] + 1)]
+                               + 8 * u[1] + (y & 7))];
+    if (u[2] & 0x80) {   /* drawn mirrored */
+        uint8_t r = 0;
+        for (int i = 0; i < 8; i++) r |= ((b >> i) & 1) << (7 - i);
+        b = r;
+    }
+    for (int i = 0; i < 8; i++)   /* the cells are bright (the game sets bit 6 of each attribute) */
+        if (!(v & (0x80 >> i)))
+            px[p + i] = (b & (0x80 >> i)) ? (uint8_t)(PX_PAINT | (ink + 8)) : (uint8_t)(PX_PAINT | PX_BG | (pap + 8));
+}
+
+/* ---- backgrounds (F4, for games with [backgrounds] in game.toml) ----
+ * the game's .zxbg next to the exe ("Alien 8.zxbg"; older builds: backgrounds.zxbg), every picture of the game in one file (recomp.py's
+ * pack_backgrounds: "ZXBG", u16 version 1, u16 count, a u32 offset per picture, QOI images);
+ * game_background() (from game.toml) picks one each frame, -1 none. Inside game_bg_paper (screen pixels: the border lies outside 0-255 x 0-191),
+ * paper and border pixels of the game_bg_transparent() colours show it (ink too with game_bg_ink); with
+ * game_bg_border, so does every border pixel of game_bg_area, the picture's window (the paper
+ * part made to reach the frame's edges). A picture counts as game_bg_size Spectrum
+ * pixels; game_bg_scroll() gives the top left corner of the part shown (x wraps around, y stops
+ * at the edges) and the picture glides there (parallax). It is drawn at the image's resolution
+ * under GLSL shaders (Pixel), at the Spectrum's under slang presets and GDI. */
+typedef struct { uint32_t *img, *small; int w, h; } Background;   /* small: game_bg_size pixels */
+#define MAXBG 32
+static Background bgs[MAXBG];
+static int bg_on, bg_last = -1;
+static float bg_x, bg_y;
+static VideoBackground bg_view;   /* for video.c; img NULL: none */
+/* A QOI image (qoiformat.org) of len bytes at q into b->img (0xAARRGGBB, top row first; a background's alpha is
+ * always 255, the bezel's is its window): 1 if done */
+static int qoi_decode(const uint8_t *q, long len, Background *b) {
+    uint32_t index[64] = { 0 };
+    uint8_t r = 0, g = 0, bl = 0, a = 255;
+    long p = 14, n;
+    int run = 0;
+    if (len < 22 || memcmp(q, "qoif", 4)) return 0;
+    b->w = q[4] << 24 | q[5] << 16 | q[6] << 8 | q[7];
+    b->h = q[8] << 24 | q[9] << 16 | q[10] << 8 | q[11];
+    n = (long)b->w * b->h;
+    if (b->w <= 0 || b->h <= 0 || n > 64L << 20 || !(b->img = malloc((size_t)n * 4))) return 0;
+    for (long i = 0; i < n; i++) {
+        if (run) run--;
+        else if (p < len - 8) {
+            int c = q[p++];
+            if (c == 0xFE) { r = q[p]; g = q[p + 1]; bl = q[p + 2]; p += 3; }
+            else if (c == 0xFF) { r = q[p]; g = q[p + 1]; bl = q[p + 2]; a = q[p + 3]; p += 4; }
+            else if (c >> 6 == 0) { uint32_t v = index[c]; r = v >> 16; g = v >> 8; bl = (uint8_t)v; a = v >> 24; }
+            else if (c >> 6 == 1) { r += (c >> 4 & 3) - 2; g += (c >> 2 & 3) - 2; bl += (c & 3) - 2; }
+            else if (c >> 6 == 2) {
+                int c2 = q[p++], vg = (c & 63) - 32;
+                r += vg - 8 + (c2 >> 4); g += vg; bl += vg - 8 + (c2 & 15);
+            }
+            else run = c & 63;
+            index[(r * 3 + g * 5 + bl * 7 + a * 11) & 63] = (uint32_t)a << 24 | r << 16 | g << 8 | bl;
+        }
+        b->img[i] = (uint32_t)a << 24 | r << 16 | g << 8 | bl;
+    }
+    return 1;
+}
+static void load_backgrounds(void) {
+    char path[MAX_PATH];
+    int sw = game_bg_size[0], sh = game_bg_size[1], count;
+    long len;
+    uint8_t *d;
+    FILE *f;
+    video_own_file(".zxbg", "backgrounds.zxbg", path);
+    if (!game_backgrounds || !(f = fopen(path, "rb"))) return;
+    fseek(f, 0, SEEK_END);
+    len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    d = len > 8 ? malloc((size_t)len) : NULL;
+    if (!d || fread(d, 1, (size_t)len, f) != (size_t)len || memcmp(d, "ZXBG", 4) || (d[4] | d[5] << 8) != 1) {
+        fclose(f);
+        free(d);
+        return;
+    }
+    fclose(f);
+    count = d[6] | d[7] << 8;
+    for (int i = 0; i < count && i < game_backgrounds && i < MAXBG && 12 + 4 * i <= len; i++) {
+        Background *b = &bgs[i];
+        long o = (long)(d[8 + 4 * i] | d[9 + 4 * i] << 8 | d[10 + 4 * i] << 16 | (uint32_t)d[11 + 4 * i] << 24);
+        if (o >= len || !qoi_decode(d + o, len - o, b)) continue;
+        if (!(b->small = malloc((size_t)sw * sh * 4))) { free(b->img); b->img = NULL; continue; }
+        for (int y = 0; y < sh; y++)   /* small: average of the image pixels under each Spectrum pixel */
+            for (int x = 0; x < sw; x++) {
+                int x0 = x * b->w / sw, x1 = (x + 1) * b->w / sw, y0 = y * b->h / sh, y1 = (y + 1) * b->h / sh, n;
+                unsigned r = 0, g = 0, bl = 0;
+                if (x1 == x0) x1++;
+                if (y1 == y0) y1++;
+                for (int v = y0; v < y1; v++)
+                    for (int u = x0; u < x1; u++) {
+                        uint32_t c = b->img[v * b->w + u];
+                        r += c >> 16 & 255; g += c >> 8 & 255; bl += c & 255;
+                    }
+                n = (x1 - x0) * (y1 - y0);
+                b->small[y * sw + x] = 0xFF000000 | (r / n) << 16 | (g / n) << 8 | bl / n;
+            }
+    }
+    free(d);
+}
+static const uint8_t *bg_reach;   /* [backgrounds] fill: the pixels the area's edges reach this frame */
+/* frame pixel x, y shows the background: paper (or border, or ink with game_bg_ink) of a transparent
+   colour inside the paper area, or the border with game_bg_border */
+static int bg_shows(int x, int y, int qx0, int qy0, int qx1, int qy1, int tmask) {
+    uint32_t v = pix[y * SW + x], c0 = v | 0xFF000000;
+    int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192, show = 0;
+    if ((v >> 24) != 0xFE && !game_bg_ink(x - BORDER, y - BORDER)) return 0;   /* only paper (and border) shows it */
+    if (in_border && game_bg_border) return 1;
+    if (x >= qx0 && x < qx1 && y >= qy0 && y < qy1)
+        for (int c = 0; c < 8; c++) show |= (tmask >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8]);
+    return show;
+}
+static void place_background(void) {   /* after drawing the frame */
+    int ax = game_bg_area[0] + BORDER, ay = game_bg_area[1] + BORDER, aw = game_bg_area[2], ah = game_bg_area[3];
+    int qx0 = game_bg_paper[0] + BORDER, qy0 = game_bg_paper[1] + BORDER;   /* the paper part, in frame pixels */
+    int qx1 = qx0 + game_bg_paper[2], qy1 = qy0 + game_bg_paper[3];
+    int sw = game_bg_size[0], sh = game_bg_size[1], cur = bg_on ? game_background() : -1, tx, ty;
+    int hires = gl_ok && video_background_hires(), tmask, cx0, cy0, cx1, cy1, npatch = 0;
+    const Background *b;
+    VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
+    float dx;
+    bg_view.img = NULL;
+    if (cur < 0 || cur >= MAXBG || !bgs[cur].img) {
+        bg_last = -1;
+        for (int i = 0; i < SW * SH; i++) pix[i] |= 0xFF000000;   /* paper marks off */
+        return;
+    }
+    b = &bgs[cur];
+    tmask = game_bg_transparent();
+    game_bg_scroll(&tx, &ty);
+    tx = (tx % sw + sw) % sw;
+    ty = ty > sh - ah ? sh - ah : ty;
+    if (ty < 0) ty = 0;
+    if (cur != bg_last) { bg_x = (float)tx; bg_y = (float)ty; bg_last = cur; }
+    dx = tx - bg_x;   /* the short way round */
+    if (dx > sw / 2) dx -= sw; else if (dx < -sw / 2) dx += sw;
+    bg_x += dx * 0.12f;   /* most of the way in half a second */
+    bg_y += (ty - bg_y) * 0.12f;
+    if (bg_x < 0) bg_x += sw; else if (bg_x >= sw) bg_x -= sw;
+    /* the area as the frame has it: with a smaller border, part of it may be outside */
+    cx0 = ax > 0 ? ax : 0;
+    cy0 = ay > 0 ? ay : 0;
+    cx1 = ax + aw < SW ? ax + aw : SW;
+    cy1 = ay + ah < SH ? ay + ah : SH;
+    if (game_bg_fill) {   /* only what the area's top and sides reach through such pixels: what an outline closes,
+                             or one with the floor (Pyjamarama's glass door, open at the bottom), stays */
+        static uint8_t reach[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+        static uint8_t m[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* 1 shows it, 2 a wall, 4 passable */
+        static int queue[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+        int n = 0, r = (game_bg_fill_gap + 1) / 2, pass = r ? 4 : 1;
+        memset(reach, 0, SW * SH);
+        for (int y = cy0; y < cy1; y++)
+            for (int x = cx0; x < cx1; x++)
+                m[y * SW + x] = (uint8_t)bg_shows(x, y, qx0, qy0, qx1, qy1, tmask);
+        /* fill_gap: openings that narrow between the other pixels stop it (IK+'s fighters, whose outlines have
+           gaps in some frames): it floods what has no wall within r, then grows r back; a wall is a pixel that
+           does not show it with another such in its 3 x 3 (a lone one, a shadow's dot, is none) */
+        for (int y = cy0; r && y < cy1; y++)
+            for (int x = cx0; x < cx1; x++)
+                for (int k = 0; k < 9 && !(m[y * SW + x] & 1); k++) {
+                    int nx = x + k % 3 - 1, ny = y + k / 3 - 1;
+                    if (k != 4 && nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && !(m[ny * SW + nx] & 1)) { m[y * SW + x] |= 2; break; }
+                }
+        for (int y = cy0; r && y < cy1; y++)
+            for (int x = cx0; x < cx1; x++) {
+                int ok = m[y * SW + x] & 1;
+                for (int dy = -r; ok && dy <= r; dy++)
+                    for (int dx = -r; ok && dx <= r; dx++)
+                        if (x + dx >= cx0 && x + dx < cx1 && y + dy >= cy0 && y + dy < cy1 && (m[(y + dy) * SW + x + dx] & 2)) ok = 0;
+                if (ok) m[y * SW + x] |= 4;
+            }
+        for (int y = cy0; y < cy1; y++)
+            for (int x = cx0; x < cx1; x++)
+                if ((y == cy0 || x == cx0 || x == cx1 - 1) && (m[y * SW + x] & pass))
+                    reach[y * SW + x] = 1, queue[n++] = y * SW + x;
+        while (n) {
+            int i = queue[--n], x = i % SW, y = i / SW;
+            const int nx[4] = { x - 1, x + 1, x, x }, ny[4] = { y, y, y - 1, y + 1 };
+            for (int k = 0; k < 4; k++)
+                if (nx[k] >= cx0 && nx[k] < cx1 && ny[k] >= cy0 && ny[k] < cy1 && !reach[ny[k] * SW + nx[k]]
+                    && (m[ny[k] * SW + nx[k]] & pass))
+                    reach[ny[k] * SW + nx[k]] = 1, queue[n++] = ny[k] * SW + nx[k];
+        }
+        for (int y = cy0; r && y < cy1; y++)   /* grown back to the walls (2: not grown from again) */
+            for (int x = cx0; x < cx1; x++)
+                if (reach[y * SW + x] == 1)
+                    for (int dy = -r; dy <= r; dy++)
+                        for (int dx = -r; dx <= r; dx++) {
+                            int nx = x + dx, ny = y + dy;
+                            if (nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && !reach[ny * SW + nx] && (m[ny * SW + nx] & 1))
+                                reach[ny * SW + nx] = 2;
+                        }
+        bg_reach = reach;
+    } else
+        bg_reach = NULL;
+    for (int y = cy0; y < cy1; y++)
+        for (int x = cx0; x < cx1; x++) {
+            uint32_t *p = &pix[y * SW + x];
+            int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192;
+            int show = bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
+            int hole = show && !in_border ? game_bg_hole(x - BORDER, y - BORDER, &hx, &hy) : 0;
+            if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3) show = 0;   /* 3: shows anyway */
+            if (show) {
+                int u = ((int)(bg_x + 0.5f) + x - ax) % sw, v = (int)(bg_y + 0.5f) + y - ay;
+                if (hole == 1) continue;   /* the paper stays, opaque */
+                if (hole == 2) {           /* the picture's part hx, hy away */
+                    u = ((u + hx) % sw + sw) % sw;
+                    v += hy;
+                    if (hires) {
+                        VideoPatch *q = npatch ? &patch[npatch - 1] : NULL;
+                        if (q && q->y == y && q->x + q->w == x && q->dx == hx && q->dy == hy) q->w++;
+                        else if (npatch < VIDEO_PATCHES) patch[npatch++] = (VideoPatch){ (short)x, (short)y, 1, (short)hx, (short)hy };
+                    }
+                }
+                *p = hires ? 0 : b->small[(v < 0 ? 0 : v < sh ? v : sh - 1) * sw + u];   /* 0: video.c draws it behind */
+            }
+        }
+    for (int i = 0; i < SW * SH; i++)
+        if ((pix[i] >> 24) == 0xFE) pix[i] |= 0xFF000000;   /* the rest of the paper: opaque again */
+    if (hires && cx1 > cx0 && cy1 > cy0) {
+        bg_view = (VideoBackground){ b->img, b->w, b->h, sw > aw, (bg_x + cx0 - ax) / sw, (bg_y + cy0 - ay) / sh,
+                                     (bg_x + cx1 - ax) / sw, (bg_y + cy1 - ay) / sh, cx0, cy0, cx1 - cx0, cy1 - cy0 };
+        bg_view.patches = npatch;
+        memcpy(bg_view.patch, patch, npatch * sizeof *patch);
+    }
+}
+
+/* ---- Esc: the menu; F1: the game's keys and the controller; both over the paused game ----
+ * Written into the frame with the ROM font, so they go through the shaders like the game. */
+static int help_on, menu_on, menu_sel;
+static int help_dry;   /* help_text only counts the rows it needs */
+static void text_at(int x, int y, const char *s, int n, uint32_t colour) {   /* n characters from pixel x, y */
+    for (int i = 0; i < n; i++) {
+        const uint8_t *g = mem + 0x3D00 + ((s[i] < 32 || s[i] > 126 ? '?' : s[i]) - 32) * 8;
+        uint32_t *p = pix + y * SW + x + i * 8;
+        for (int r = 0; r < 8; r++, p += SW)
+            for (int b = 0; b < 8; b++)
+                if (g[r] & (0x80 >> b)) p[b] = colour;
+    }
+}
+static void help_line(int *row, const char *s, uint32_t colour) {   /* the frame's width, wrapped at spaces */
+    int cols = (SW - 16) / 8;
+    for (int indent = 0; *s && (help_dry || *row < SH / 8); indent = 2, ++*row) {
+        int n = (int)strlen(s), max = cols - indent;
+        if (n > max) {
+            for (n = max; n > 0 && s[n] != ' '; n--) {}
+            if (!n) n = max;
+        }
+        if (!help_dry) text_at(8 + indent * 8, *row * 8, s, n, colour);
+        for (s += n; *s == ' '; s++) {}
+    }
+}
+static int help_text(int gap) {   /* gap 1: a blank row between sections; returns the next row */
+    const uint32_t head = palette[13], text = palette[15];
+    char pc[256];
+    int row = gap;
+    help_line(&row, game_title, palette[14]);
+    row += gap;
+    help_line(&row, "GAME", head);
+    for (const char *const *s = game_help_keys; *s; s++) help_line(&row, *s, text);
+    row += gap;
+    help_line(&row, "CONTROLLER", head);
+    for (const char *const *s = game_help_pad; *s; s++) help_line(&row, *s, text);
+    help_line(&row, game_clash ? "BACK+START: menu  Right stick: shader  R3: colour fix"
+                               : "BACK+START: menu  Right stick: shader", text);
+    row += gap;
+    help_line(&row, "PC", head);
+    help_line(&row, "Shift: CAPS SHIFT  left Ctrl: SYMBOL SHIFT", text);
+    sprintf(pc, "Esc menu  F1 keys  F2, Shift+F2 shader  F5 reload shaders  %s%sF6 border  %sF11 or Alt+Enter full screen  Pause",
+            game_clash ? "F3 colour fix  " : "", game_backgrounds ? "F4 background  " : "",
+            game_audio ? "F7 sound: beeper or synth  " : "");
+    help_line(&row, pc, text);
+    return row;
+}
+static void draw_help(void) {
+    int rows = SH / 8, gap, row;
+    for (int i = 0; i < SW * SH; i++) pix[i] = 0xFF000000 | (pix[i] >> 3 & 0x1F1F1F);   /* the game, faint */
+    help_dry = 1;
+    gap = help_text(1) <= rows - 2;   /* without the border (None) the blank rows go */
+    help_dry = 0;
+    help_text(gap);
+    row = rows - 1 - gap;
+    help_line(&row, menu_on ? "Esc or B: back to the menu" : "F1, Esc or B: back to the game", palette[7]);
+}
+/* three pages: the menu; the cheats ([[cheat]]), which its Cheats item opens; the shaders, which Enter on its Shader
+ * item or Shift+F2 opens (the user: as the menu, not a Windows window) */
+#define MAX_SHADE 64   /* shaders listed (F2 goes through any number) */
+enum { M_RESUME, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
+       M_CHEAT, M_SHADE = M_CHEAT + 8, M_ITEMS = M_SHADE + MAX_SHADE };
+static const char *const menu_names[M_ITEMS] = { "Back to the game", "Shader", "Colour fix", "Background", "Music",
+                                                 "Rumble", "Border", "Full screen", "Bezel (full screen)",
+                                                 "Keys and controller", "Cheats", "Quit", "Back to the menu" };
+/* the bezel (--bezel: the launcher's Bezel option, user 2026-12-06): the menu switches it while a game has one, and
+ * zxrecomp.ini bezel=on/off tells the launcher (its sync_ini), as border and shader do */
+static int bezel_loaded, bezel_on;
+/* [rumble]: the controller shakes at the game's moments (the user, 2026-12-04: switched in the menu); on unless the
+ * menu turned it off (zxrecomp.ini rumble=off). Test runs write each one to stderr instead (verify.py reads stdout) */
+static int rumble_on = 1;
+void rumble(int kind) {
+    static const Uint16 power[4][2] = { { 0, 0 }, { 0xFFFF, 0xFFFF }, { 0x6000, 0xC000 }, { 0xD000, 0x5000 } };
+    static const Uint32 ms[4] = { 0, 500, 150, 350 };   /* low and high motor; how long */
+    static unsigned last[4];   /* the frame after the last one of each kind: one a few frames (a loop that runs it again) */
+    if (kind < 1 || kind > 3 || (last[kind] && frame_no + 1 - last[kind] < 10)) return;
+    last[kind] = frame_no + 1;
+    if (test_frames) fprintf(stderr, "rumble %u %d\n", frame_no, kind);
+    else if (rumble_on && pad) SDL_RumbleGamepad(pad, power[kind][0], power[kind][1], ms[kind]);
+}
+static int menu_page;     /* 0 the menu, 1 the cheats, 2 the shaders */
+static int shade_orig, shade_key;   /* the shaders' page: the one in use when it opened; opened by Shift+F2 (back: the game) */
+static int cheat_on[8];   /* [[cheat]]: switched in the menu, off at start; on, its pokes are written every frame */
+static int cheat_count(void) { int n = 0; while (n < 8 && game_cheats[n]) n++; return n; }
+static const char *menu_name(int i) {
+    return i >= M_SHADE ? video_name(i - M_SHADE) : i >= M_CHEAT ? game_cheats[i - M_CHEAT]
+         : i == M_BACK && menu_page == 2 && shade_key ? "Back to the game" : menu_names[i];
+}
+static void cheats_apply(int only) {   /* the pokes of the cheats on (only: that one's, on or off: the game's bytes back) */
+    for (const unsigned short *p = game_cheat_pokes[0]; p[0] != 0xFFFF; p += 3)
+        if (only < 0 ? cheat_on[p[0]] : p[0] == only) mem[p[1]] = cheat_on[p[0]] ? (uint8_t)p[2] : mem_init[p[1]];
+}
+
+/* [hiscore]: the game's record kept between sessions in its .hiscore next to the exe ("Alien 8.hiscore"; older builds:
+ * hiscore.bin) (the user: the HI went back to
+ * zero at every start). Put back once, before the game starts or at restore_at (after the game's own start-up clear,
+ * Jetpac's); then written when it changes (at most once a second, and on leaving), never once a cheat has been on:
+ * a record made with infinite lives is not one. Off in test runs (verify.py) unless --hiscore. */
+static int hs_on, hs_test, hs_restored, hs_cheated;
+static unsigned hs_written;
+static uint8_t hs_last[256];
+static int hiscore_len(void) {
+    int n = 0;
+    for (int i = 0; game_hiscore[i][1]; i++) n += game_hiscore[i][1];
+    return n;
+}
+static void hiscore_bytes(uint8_t *buf, int to_mem) {   /* memory -> buf (to_mem: buf -> memory), in [hiscore] order */
+    for (int i = 0, n = 0; game_hiscore[i][1]; n += game_hiscore[i][1], i++)
+        for (int k = 0; k < game_hiscore[i][1]; k++) {
+            uint16_t a = (uint16_t)(game_hiscore[i][0] + k);
+            if (to_mem) mem[a] = buf[n + k];
+            else buf[n + k] = mem[a];
+        }
+}
+static void hiscore_path(char *path) {   /* next to the exe, named after it */
+    video_own_file(".hiscore", "hiscore.bin", path);
+}
+void hiscore_restore(void) {
+    char path[MAX_PATH];
+    uint8_t buf[256];
+    FILE *f;
+    if (!hs_on || hs_restored) return;
+    hs_restored = 1;
+    hiscore_path(path);
+    if ((f = fopen(path, "rb")) != NULL) {
+        if (fread(buf, 1, sizeof buf, f) == (size_t)hiscore_len()) hiscore_bytes(buf, 1);   /* else another [hiscore]'s */
+        fclose(f);
+    }
+    hiscore_bytes(hs_last, 0);
+}
+static void hiscore_write(void) {   /* the record if it changed: a new file renamed over the old one, never half written */
+    char path[MAX_PATH], tmp[MAX_PATH];
+    uint8_t now[256];
+    int len = hiscore_len(), ok, any = 0;
+    FILE *f;
+    hiscore_bytes(now, 0);
+    for (int i = 0; i < len; i++) any |= now[i];
+    /* all zero is the game clearing it, never a record: Skool Daze blanks it for 4 s at each new game (the tune)
+       and writes it back after; saved then and left in that time, the record was lost */
+    if (!any || !memcmp(now, hs_last, (size_t)len)) return;
+    hiscore_path(path);
+    snprintf(tmp, MAX_PATH, "%.*s.tmp", MAX_PATH - 5, path);   /* the game's own: games side by side never share it */
+    if ((f = fopen(tmp, "wb")) == NULL) return;
+    ok = fwrite(now, 1, (size_t)len, f) == (size_t)len;
+    if (fclose(f) == 0 && ok && MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) {
+        memcpy(hs_last, now, (size_t)len);
+        hs_written = frame_no;
+    }
+}
+static void hiscore_frame(void) {
+    int cheat = 0;
+    if (!hs_on || !hs_restored || hs_cheated) return;
+    for (int i = 0; i < 8; i++) cheat |= cheat_on[i];
+    if (cheat || frame_no - hs_written >= 50) hiscore_write();   /* a cheat just on: the record made before it first */
+    hs_cheated = cheat;
+}
+static void hiscore_flush(void) {   /* atexit: a record made in the last second */
+    if (hs_on && hs_restored && !hs_cheated) hiscore_write();
+}
+static int menu_has(int i) {   /* the items this game has, on the page shown */
+    if (menu_page == 2) return i == M_BACK || (i >= M_SHADE && video_name(i - M_SHADE) != NULL);
+    if (menu_page) return i == M_BACK || (i >= M_CHEAT && i - M_CHEAT < cheat_count());
+    return i == M_SHADER ? gl_ok : i == M_CLASH ? game_clash : i == M_BG ? game_backgrounds > 0 : i == M_MUSIC ? game_audio
+         : i == M_RUMBLE ? game_rumble : i == M_BEZEL ? bezel_loaded
+         : i == M_CHEATS ? cheat_count() > 0 : i < M_BACK;
+}
+static int full_screen(void) { return wnd && (SDL_GetWindowFlags(wnd) & SDL_WINDOW_FULLSCREEN); }
+static const char *menu_value(int i) {
+    return i == M_SHADER ? video_shader() : i == M_CLASH ? (clash_on ? "fixed" : "original")
+         : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? instr_names[instrument] : i == M_RUMBLE ? (rumble_on ? "on" : "off")
+         : i == M_BORDER ? border_name() : i == M_FULL ? (full_screen() ? "on" : "off") : i == M_BEZEL ? (bezel_on ? "on" : "off")
+         : i >= M_SHADE ? (i - M_SHADE == video_index() ? "in use" : NULL)
+         : i >= M_CHEAT ? (cheat_on[i - M_CHEAT] ? "on" : "off") : NULL;
+}
+static int menu_y[M_ITEMS], menu_vx[M_ITEMS];   /* where draw_menu put each item and its "<", for the mouse */
+static void draw_menu(void) {   /* 30 columns in the middle of the frame (it fits with no border), items 12 pixels apart */
+    const int w = 30 * 8, x0 = (SW - w) / 2, fit = (SH - 44) / 12;
+    const char *keys = menu_page == 2 ? "Enter/A: choose   Esc/B: cancel" : "Enter/A: OK   Esc/B: back";
+    const char *title = menu_page == 2 ? "Shader" : menu_page ? "Cheats" : game_title;
+    int n = 0, at = 0, first = 0, k = 0, y, len = (int)strlen(title) < 30 ? (int)strlen(title) : 30;
+    for (int i = 0; i < M_ITEMS; i++)
+        if (menu_has(i)) { if (i == menu_sel) at = n; n++; }
+    if (n > fit) {   /* more than the frame holds (many shaders): the rows round the cursor */
+        first = at - fit / 2 < 0 ? 0 : at - fit / 2 > n - fit ? n - fit : at - fit / 2;
+        n = fit;
+    }
+    for (int i = 0; i < SW * SH; i++) pix[i] = 0xFF000000 | (pix[i] >> 3 & 0x1F1F1F);   /* the game, faint */
+    y = (SH - n * 12 - 44) / 2;
+    text_at((SW - len * 8) / 2, y, title, len, palette[14]);
+    y += 22;
+    for (int i = 0; i < M_ITEMS; i++) {
+        const char *v;
+        int name, sel = i == menu_sel;
+        menu_y[i] = -100;
+        menu_vx[i] = SW;
+        if (!menu_has(i) || k++ < first || k > first + n) continue;
+        name = (int)strlen(menu_name(i)) < 30 ? (int)strlen(menu_name(i)) : 30;
+        menu_y[i] = y;
+        v = menu_value(i);
+        if (sel)
+            for (int r = y - 2; r < y + 10; r++)
+                for (int x = x0 - 4; x < x0 + w + 4; x++) pix[r * SW + x] = palette[1];
+        text_at(x0, y, menu_name(i), name, palette[sel ? 15 : 7]);
+        if (v) {   /* on the right; < > round the one to change (not a shader: Enter takes it) */
+            char val[40];
+            int arrows = sel && i < M_SHADE, room = 30 - name - 1 - (arrows ? 4 : 0);
+            len = room > 0 ? sprintf(val, arrows ? "< %.*s >" : "%.*s", room, v) : 0;
+            text_at(x0 + w - len * 8, y, val, len, palette[sel ? 14 : 13]);
+            if (arrows) menu_vx[i] = x0 + w - len * 8;
+        }
+        y += 12;
+    }
+    text_at((SW - (int)strlen(keys) * 8) / 2, y + 10, keys, (int)strlen(keys), palette[7]);
+}
+static int menu_hit(int fx, int fy) {   /* the item under frame pixel fx, fy (its bar); -1: none */
+    int x0 = (SW - 30 * 8) / 2;
+    for (int i = 0; i < M_ITEMS && fx >= x0 - 4 && fx < x0 + 30 * 8 + 4; i++)
+        if (fy >= menu_y[i] - 2 && fy < menu_y[i] + 10) return i;
+    return -1;
+}
+
+/* ---- video ---- */
+#define PAPER(c) ((c) & 0xFEFFFFFFu)   /* alpha 0xFE marks paper and border for place_background */
+/* ink the colour of its paper cannot be seen on the Spectrum (Horace Goes Skiing leaves white on
+   white sprites behind): paper for the background too */
+#define INKP(c, p) ((c) == (p) ? PAPER(p) : (c))
+static void render(void) {
+    uint32_t bc = PAPER(palette[border]);
+    int flash = (frame_no >> 4) & 1, fix = clash_on && game_clash;
+    int buffered = fix && clash_buffer && game_clash_buffer_when();
+    for (int i = 0; i < SW * SH; i++) pix[i] = bc;
+    for (int y = 0; y < 192; y++) {
+        const uint8_t *row = mem + 0x4000 + ((y & 0xC0) << 5) + ((y & 7) << 8) + ((y & 0x38) << 2);
+        const uint8_t *att = mem + 0x5800 + (y >> 3) * 32;
+        uint32_t *out = pix + (y + BORDER) * SW + BORDER;
+        for (int x = 0; x < 32; x++) {
+            uint8_t a = att[x], b = row[x];
+            uint32_t ink = palette[(a & 7) | ((a >> 3) & 8)], paper = palette[((a >> 3) & 15)];
+            if (buffered && (y >> 3) < game_clash_buffer[2] && !((a & 0x80) && flash)) {
+                uint16_t off = (uint16_t)(row + x - (mem + 0x4000));   /* the copy has the display file's layout */
+                uint8_t bg = mem[(uint16_t)(game_clash_buffer[0] + off)];
+                uint32_t bg_ink = palette[ink_of(mem[(uint16_t)(game_clash_buffer[1] + (y >> 3) * 32 + x)])];
+                const uint8_t *s = spr_shown + (off & 4095) * 8;
+                /* a sprite colour the same as the cell's paper would hide the sprite (Willy, white,
+                   in JSW's white bath): the cell's ink then, as the original */
+                for (int i = 0; i < 8; i++)
+                    *out++ = !(b & (0x80 >> i)) ? PAPER(paper)
+                           : INKP((s[i] & SPR_COLOUR) && palette[s[i] & 15] != paper ? palette[s[i] & 15] : s[i] ? ink
+                                  : (bg & (0x80 >> i)) ? bg_ink : ink, paper);
+                continue;
+            }
+            if (fix) {
+                const uint8_t *q = px + y * 256 + x * 8;
+                uint32_t pap = palette[cell_paper[(y >> 3) * 32 + x]];
+                /* a cell with its ink as its paper hides its pixels (Bruce Lee blacks out a room so): the
+                   copied and drawn ones that carry their own colour too; with [clash] hide every one (Cookie
+                   hides Charlie so as he appears; Saboteur II relies on the opposite) */
+                int hid = (a & 7) == ((a >> 3) & 7);
+                if ((a & 0x80) && flash) { for (int i = 0; i < 8; i++) *out++ = (b & (0x80 >> i)) ? pap : ink; continue; }
+                if (game_clash_solid) {   /* sprite_xor sprites in front, whole: their own pixels, then their inside */
+                    const uint8_t *id = px_id + y * 256 + x * 8, *cov = px_cov + y * 256 + x * 8;
+                    int any = 0;
+                    for (int i = 0; i < 8; i++) any |= id[i] | cov[i];
+                    if (any) {
+                        const uint8_t *base = px_base + y * 256 + x * 8;
+                        for (int i = 0; i < 8; i++) {
+                            int c = id_ink[id[i]] & 15, lit = b & (0x80 >> i);
+                            /* a sprite the colour of what it is on, bright or not, would vanish (Pyjamarama's creatures
+                               on the yellow cupboard): on that paper the cell's ink; where its XOR cleared pixels of
+                               that colour they stay clear and inside it those pixels stay, as in the original */
+                            int same = cov[i] && lit && (q[i] & PX_KNOWN) && (q[i] & 7) == (id_ink[cov[i]] & 7);
+                            *out++ = !id[i] ? (cov[i] && !same ? pap
+                                               : !lit ? PAPER(pap) : INKP((q[i] & PX_KNOWN) ? palette[q[i] & 15] : ink, pap))
+                                   : (c & 7) == (cell_paper[(y >> 3) * 32 + x] & 7) ? INKP(ink, pap)
+                                   : !lit && (base[i] & PX_KNOWN) && (base[i] & 7) == (c & 7) ? pap
+                                   : INKP(palette[c], pap);
+                        }
+                        continue;
+                    }
+                }
+                for (int i = 0; i < 8; i++)
+                    *out++ = !(b & (0x80 >> i))
+                           ? ((q[i] & (PX_PAINT | PX_KNOWN)) == PX_PAINT   /* [clash.cells]: the tile under a sprite's */
+                              ? ((q[i] & PX_BG) ? PAPER(palette[q[i] & 15]) : INKP(palette[q[i] & 15], pap))
+                              : q[i] == PX_COVER ? pap : PAPER(pap))
+                           : hid && (((q[i] & PX_BLIT) && !game_clash_show) || game_clash_hide) ? INKP(pap, pap)
+                           : INKP((q[i] & PX_KNOWN) ? palette[q[i] & 15] : ink, pap);
+                continue;
+            }
+            if ((a & 0x80) && flash) { uint32_t t = ink; ink = paper; paper = t; }
+            for (int i = 0; i < 8; i++)   /* inside a sprite ([clash.sprite_cover]) the paper hides the picture */
+                *out++ = (b & (0x80 >> i)) ? INKP(ink, paper) : px[y * 256 + x * 8 + i] == PX_COVER ? paper : PAPER(paper);
+        }
+    }
+    place_background();
+    if (help_on || menu_on) { bg_view.img = NULL; if (help_on) draw_help(); else draw_menu(); }
+}
+/* ---- the bezel (--bezel FILE: the launcher's Bezel option, a Bezel Project frame made a QOI): round the picture at
+ * full screen only (a window keeps the picture's own shape); video.c puts the picture in its window ---- */
+static const char *bezel_file;
+static void load_bezel(void) {
+    Background b = { 0 };
+    long len;
+    uint8_t *d = NULL;
+    FILE *f = bezel_file && gl_ok ? fopen(bezel_file, "rb") : NULL;
+    if (!f) return;
+    fseek(f, 0, SEEK_END);
+    len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (len > 22 && (d = malloc((size_t)len)) != NULL && fread(d, 1, (size_t)len, f) == (size_t)len && qoi_decode(d, len, &b))
+        bezel_loaded = bezel_on = video_bezel(b.img, b.w, b.h);   /* video.c keeps it in a texture, the pixels freed */
+    fclose(f);
+    free(d);
+    free(b.img);
+}
+static void present(void) {
+    if (gl_ok) {
+        video_background(&bg_view);
+        video_bezel_show(bezel_on && full_screen());
+        video_present(pix, frame_no);
+    } else {
+#ifdef _WIN32
+        BITMAPINFO bmi = { { sizeof(BITMAPINFOHEADER), SW, -SH, 1, 32, BI_RGB } };
+        RECT rc;
+        HWND h = hwnd();
+        HDC dc = GetDC(h);
+        GetClientRect(h, &rc);
+        StretchDIBits(dc, 0, 0, rc.right, rc.bottom, 0, 0, SW, SH, pix, &bmi, DIB_RGB_COLORS, SRCCOPY);
+        ReleaseDC(h, dc);
+#endif   /* Linux: OpenGL 2 or nothing (open_window says so) */
+    }
+}
+static void set_title(void) {   /* "<game> (ZX Recomp)" (the user, 2026-12-05); the Pause key's pause, shown nowhere else */
+    char title[MAX_PATH + 64];
+    sprintf(title, "%s (ZX Recomp)%s", game_title, paused && !menu_on && !help_on ? " [PAUSED]" : "");
+    SDL_SetWindowTitle(wnd, title);
+}
+/* until then a pointer motion chooses nothing in the menu: the window changed size under a pointer that did not move
+   (full screen on from the menu put the row above under it, and it was chosen) */
+static Uint64 hover_quiet;
+static void quiet_hover(void) { hover_quiet = SDL_GetPerformanceCounter() + SDL_GetPerformanceFrequency() / 2; }
+static void toggle_fullscreen(void) {     /* borderless window over the whole monitor (SDL's desktop full screen) */
+    SDL_SetWindowFullscreen(wnd, !full_screen());
+    quiet_hover();
+}
+static int help_swap;   /* F1 with no border: shown with the mini one, which its text needs */
+static void frame_border(int px) {
+    border_px = px;
+    if (gl_ok) video_frame(SW, SH);
+}
+static void toggle_help(void) {
+    help_on = !help_on;
+    if (help_on && border_px == 0) { frame_border(32); help_swap = 1; }
+    else if (!help_on && help_swap) { frame_border(0); help_swap = 0; }
+    set_title();
+}
+static void set_border(int px) {   /* F6: full, mini, none; a window keeps its height */
+    int w, h;
+    help_swap = 0;
+    border_px = px;
+    if (!wnd) return;
+    frame_border(px);
+    video_ini_set("border", border_name());
+    if (!(SDL_GetWindowFlags(wnd) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) && SDL_GetWindowSize(wnd, &w, &h))
+        SDL_SetWindowSize(wnd, h * SW / SH, h);
+    set_title();
+}
+static int border_from(const char *name) {   /* -1: not a border name */
+    return !strcmp(name, "full") ? 48 : !strcmp(name, "mini") ? 32 : !strcmp(name, "none") ? 0 : -1;
+}
+static void next_border(int step) {   /* full, mini, none */
+    static const int px[3] = { 48, 32, 0 };
+    set_border(px[((border_px == 48 ? 0 : border_px == 32 ? 1 : 2) + step + 3) % 3]);
+}
+static void toggle_music(void) {   /* beeper <-> synth (piano, guitar: --music only) */
+    instrument = instrument == INSTR_BEEPER ? INSTR_SYNTH : INSTR_BEEPER;
+    memset(voices, 0, sizeof voices);
+    memset(sfx, 0, sizeof sfx);
+    nnotes = 0;   /* the last frame's notes, not yet mixed: else they sound over the beeper on resume */
+}
+static void menu_open(void) { menu_on = 1; menu_page = 0; menu_sel = M_RESUME; set_title(); }
+static void menu_close(void) { menu_on = paused = 0; set_title(); }   /* back to the game, paused or not before */
+static void menu_page_to(int page) { menu_page = page; menu_sel = page ? M_BACK : M_CHEATS; }
+static void shade_open(int from_key) {   /* the shaders' page, on the one in use */
+    if (!menu_on) menu_open();
+    shade_orig = video_index();
+    shade_key = from_key;
+    menu_page = 2;
+    menu_sel = shade_orig < MAX_SHADE ? M_SHADE + shade_orig : M_BACK;
+}
+static void shade_close(int keep) {   /* Enter: the one under the cursor; Esc: back to the one before */
+    if (!keep) video_set(shade_orig);
+    if (shade_key) menu_close();
+    else { menu_page = 0; menu_sel = M_SHADER; set_title(); }
+}
+/* the shaders' page shows the one the cursor rests on, a quarter of a second after it stops there (heavy presets
+   take seconds to compile: not each one it passes) */
+static void shade_rest(void) {
+    static int seen = -1;
+    static Uint64 since;
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (!menu_on || menu_page != 2 || menu_sel < M_SHADE) { seen = -1; return; }
+    if (menu_sel != seen) { seen = menu_sel; since = now; return; }
+    if (now - since >= SDL_GetPerformanceFrequency() / 4 && menu_sel - M_SHADE != video_index()) {
+        video_set(menu_sel - M_SHADE);
+        set_title();
+    }
+}
+static void menu_back(void) {   /* Esc, B: the cheats go back to the menu, the shaders too (the one before back) */
+    if (menu_page == 2) shade_close(0); else if (menu_page) menu_page_to(0); else menu_close();
+}
+static void menu_move(int step) { do menu_sel = (menu_sel + step + M_ITEMS) % M_ITEMS; while (!menu_has(menu_sel)); }
+static void menu_act(int dir) {   /* -1 left, 1 right, 0 Enter or A */
+    switch (menu_sel) {
+    case M_RESUME: if (!dir) menu_close(); break;
+    case M_SHADER: if (!dir) shade_open(0); else { video_select(dir); set_title(); } break;
+    case M_CLASH: clash_on = !clash_on; break;
+    case M_BG: bg_on = !bg_on; break;
+    case M_MUSIC: toggle_music(); break;
+    case M_RUMBLE:   /* on: a short one, to feel it */
+        rumble_on = !rumble_on;
+        video_ini_set("rumble", rumble_on ? "on" : "off");
+        if (rumble_on && pad) SDL_RumbleGamepad(pad, 0x6000, 0xC000, 150);
+        break;
+    case M_BORDER: next_border(dir < 0 ? -1 : 1); break;
+    case M_FULL: toggle_fullscreen(); break;
+    case M_BEZEL:
+        bezel_on = !bezel_on;
+        video_ini_set("bezel", bezel_on ? "on" : "off");
+        break;
+    case M_KEYS: if (!dir) toggle_help(); break;
+    case M_QUIT: if (!dir) exit(0); break;
+    case M_CHEATS: if (!dir) menu_page_to(1); break;
+    case M_BACK: if (!dir) { if (menu_page == 2) shade_close(1); else menu_page_to(0); } break;
+    default:
+        if (menu_sel >= M_SHADE) {
+            if (!dir) { video_set(menu_sel - M_SHADE); shade_close(1); }
+        } else if (menu_sel >= M_CHEAT) {
+            cheat_on[menu_sel - M_CHEAT] = !cheat_on[menu_sel - M_CHEAT];
+            cheats_apply(menu_sel - M_CHEAT);
+        }
+    }
+}
+static void frame_point(float x, float y, int *fx, int *fy) {   /* a window point in frame pixels */
+    int w = 1, h = 1, vw, vh;
+    float px, py, pw, ph;
+    SDL_GetWindowSize(wnd, &w, &h);   /* the mouse's units */
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    if (gl_ok && video_picture(&px, &py, &pw, &ph)) {   /* where video.c drew it (in a bezel's window: not centred) */
+        *fx = (int)((x - px * w) * SW / (pw * w));
+        *fy = (int)((y - py * h) * SH / (ph * h));
+        return;
+    }
+    vw = w; vh = gl_ok ? w * SH / SW : h;   /* video.c: the largest picture with the frame's proportions, centred; GDI fills the window */
+    if (vh > h) { vh = h; vw = h * SW / SH; }
+    *fx = ((int)x - (w - vw) / 2) * SW / vw;
+    *fy = ((int)y - (h - vh) / 2) * SH / vh;
+}
+static void first_pad(void) {   /* the first controller connected, if any */
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    if (ids && n) pad = SDL_OpenGamepad(ids[0]);
+    SDL_free(ids);
+}
+static void on_event(const SDL_Event *e) {
+    SDL_Keycode k = e->key.key;
+    int first = e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat;   /* not the key's auto-repeat */
+    switch (e->type) {
+    case SDL_EVENT_QUIT: exit(0);
+    case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e->gdevice.which); return;
+    case SDL_EVENT_GAMEPAD_REMOVED:
+        if (pad && SDL_GetGamepadID(pad) == e->gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; first_pad(); }
+        return;
+    /* mouse: right click opens and closes the menu; in it, pointing chooses, a click acts (on "<": back
+       one), the wheel moves; any click leaves the keys page */
+    case SDL_EVENT_MOUSE_WHEEL: if (menu_on && !help_on) menu_move(e->wheel.y > 0 ? -1 : 1); return;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if (e->button.button == SDL_BUTTON_RIGHT) { if (help_on) toggle_help(); else if (menu_on) menu_close(); else menu_open(); return; }
+        if (e->button.button != SDL_BUTTON_LEFT) return;
+        if (help_on) { toggle_help(); return; }
+        /* fall through: a click in the menu */
+    case SDL_EVENT_MOUSE_MOTION:
+        if (e->type == SDL_EVENT_MOUSE_MOTION && SDL_GetPerformanceCounter() < hover_quiet) return;
+        if (menu_on && !help_on) {
+            int fx, fy, i, click = e->type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+            frame_point(click ? e->button.x : e->motion.x, click ? e->button.y : e->motion.y, &fx, &fy);
+            if ((i = menu_hit(fx, fy)) >= 0) {
+                menu_sel = i;
+                if (click) menu_act(fx >= menu_vx[i] && fx < menu_vx[i] + 16 ? -1 : 0);
+            }
+        }
+        return;
+    case SDL_EVENT_KEY_DOWN: break;
+    case SDL_EVENT_WINDOW_RESIZED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: quiet_hover(); return;
+    default: return;
+    }
+    if (k == SDLK_RETURN && (e->key.mod & SDL_KMOD_ALT)) { if (first) toggle_fullscreen(); return; }   /* Alt+Enter */
+    if (e->key.mod & SDL_KMOD_ALT) return;   /* no other Alt keys (Alt+F4 closes: SDL's) */
+    if (first && k == SDLK_ESCAPE) {   /* the keys page goes back where it came from, the cheats to the menu */
+        if (help_on) toggle_help(); else if (menu_on) menu_back(); else menu_open();
+        return;
+    }
+    if (menu_on && !help_on) {
+        if (k == SDLK_UP || k == SDLK_DOWN) { menu_move(k == SDLK_UP ? -1 : 1); return; }
+        if (k == SDLK_LEFT || k == SDLK_RIGHT) { menu_act(k == SDLK_LEFT ? -1 : 1); return; }
+        if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE) { if (first) menu_act(0); return; }
+    }
+    if (first && k == SDLK_F11) { toggle_fullscreen(); return; }
+    if (first && k == SDLK_F1) { toggle_help(); return; }
+    if (first && k == SDLK_F3 && game_clash) { clash_on = !clash_on; return; }
+    if (first && k == SDLK_F4 && game_backgrounds) { bg_on = !bg_on; return; }
+    if (first && k == SDLK_F7 && game_audio) { toggle_music(); return; }
+    if (first && k == SDLK_F6) { next_border(1); return; }
+    if (first && k == SDLK_PAUSE) { paused = !paused; set_title(); return; }
+    if (first && k == SDLK_F2 && gl_ok && (e->key.mod & SDL_KMOD_SHIFT)) { shade_open(1); return; }
+    if ((k == SDLK_F2 || k == SDLK_F5) && gl_ok) { video_select(k == SDLK_F5 ? 0 : 1); set_title(); }
+}
+/* the picture while the window is being moved or sized (SDL's events wait for that till it ends) */
+static bool SDLCALL on_watch(void *data, SDL_Event *e) {
+    (void)data;
+    if (e->type == SDL_EVENT_WINDOW_EXPOSED) present();
+    return true;
+}
+static void open_window(void) {
+    float scale;
+    if (!sdl_load()) die("SDL3.dll is missing or too old: it goes next to the game's exe, or in the folder above it.");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) die(SDL_GetError());
+#ifdef _WIN32
+    atexit(SDL_Quit);
+#endif   /* Linux: none; SDL_Quit (or closing the OpenGL context) at exit crashed in Mesa's own exit handler, Wayland and
+            X11 alike: the system frees it all */
+    /* at the screen's real resolution (SDL's windows are in pixels, per monitor): a window Windows stretches
+       blurs the shaders' masks */
+    scale = SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay());
+    if (scale <= 0) scale = 1;
+    wnd = SDL_CreateWindow(game_title, (int)(SW * SCALE * scale), (int)(SH * SCALE * scale),
+                           SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+    if (!wnd) wnd = SDL_CreateWindow(game_title, (int)(SW * SCALE * scale), (int)(SH * SCALE * scale), SDL_WINDOW_RESIZABLE);
+    if (!wnd) die(SDL_GetError());
+#ifndef _WIN32   /* the game's icon (Windows: game.ico in the exe; a Linux executable holds none): its sprite, from game.c */
+    if (game_icon_size) {
+        SDL_Surface *icon = SDL_CreateSurfaceFrom(game_icon_size, game_icon_size, SDL_PIXELFORMAT_RGBA32,
+                                                  (void *)game_icon, game_icon_size * 4);
+        if (icon) { SDL_SetWindowIcon(wnd, icon); SDL_DestroySurface(icon); }
+    }
+#endif
+    gl_ok = video_open(wnd, SW, SH);
+#ifndef _WIN32
+    if (!gl_ok) die("OpenGL 2 is needed (no picture without it).");   /* Windows draws with GDI then */
+#endif
+    load_bezel();
+    SDL_AddEventWatch(on_watch, NULL);
+    set_title();
+}
+static void pump(void) {
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) on_event(&e);
+}
+
+/* ---- input ---- */
+static int held(SDL_Keycode k) { return SDL_GetKeyboardState(NULL)[SDL_GetScancodeFromKey(k, NULL)]; }
+/* The controller in XInput's layout (A the bottom button, B the right one: by place, as SDL gives any
+ * controller's), for the code below written for it; 0: none, or the window not in front. */
+static int pad_get(XINPUT_GAMEPAD *g) {
+    static const struct { int b; WORD x; } map[] = {
+        { SDL_GAMEPAD_BUTTON_SOUTH, XINPUT_GAMEPAD_A }, { SDL_GAMEPAD_BUTTON_EAST, XINPUT_GAMEPAD_B },
+        { SDL_GAMEPAD_BUTTON_WEST, XINPUT_GAMEPAD_X }, { SDL_GAMEPAD_BUTTON_NORTH, XINPUT_GAMEPAD_Y },
+        { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, XINPUT_GAMEPAD_LEFT_SHOULDER },
+        { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER },
+        { SDL_GAMEPAD_BUTTON_START, XINPUT_GAMEPAD_START }, { SDL_GAMEPAD_BUTTON_BACK, XINPUT_GAMEPAD_BACK },
+        { SDL_GAMEPAD_BUTTON_LEFT_STICK, XINPUT_GAMEPAD_LEFT_THUMB }, { SDL_GAMEPAD_BUTTON_RIGHT_STICK, XINPUT_GAMEPAD_RIGHT_THUMB },
+        { SDL_GAMEPAD_BUTTON_DPAD_UP, XINPUT_GAMEPAD_DPAD_UP }, { SDL_GAMEPAD_BUTTON_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_DOWN },
+        { SDL_GAMEPAD_BUTTON_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT },
+    };
+    memset(g, 0, sizeof *g);
+    if (!pad || SDL_GetKeyboardFocus() != wnd) return 0;
+    for (int i = 0; i < (int)(sizeof map / sizeof *map); i++)
+        if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)map[i].b)) g->wButtons |= map[i].x;
+    g->sThumbLX = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+    g->sThumbLY = (SHORT)~SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);   /* SDL's y goes down, XInput's up */
+    g->sThumbRX = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTX);
+    g->sThumbRY = (SHORT)~SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHTY);
+    g->bLeftTrigger = (BYTE)(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >> 7);   /* 0-32767 -> 0-255 */
+    g->bRightTrigger = (BYTE)(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >> 7);
+    return 1;
+}
+static void press(int code) { keyrow[code >> 3] &= (uint8_t)~(1 << (code & 7)); }
+
+/* Pad controls the game never sees: BACK + START together = the menu (and back), right stick
+ * left/right = previous/next shader, right stick click = colour clash fix (F3; the left stick's
+ * click went off by itself while moving; full screen is in the menu). In the menu: d-pad or left
+ * stick to move and change, A to choose, B to go back. Act once per press. */
+enum { P_NEXT = 1, P_PREV = 2, P_MENU = 8, P_CLASH = 16, P_UP = 32, P_DOWN = 64, P_LEFT = 128,
+       P_RIGHT = 256, P_A = 512, P_B = 1024 };
+static void pad_system(const XINPUT_GAMEPAD *g) {
+    static int prev;
+    const WORD menu = XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START, b = g->wButtons;
+#define STICK(v, bit, sign) ((sign) * (v) > ((prev & (bit)) ? 12000 : 24000))   /* lower release point: no jitter */
+    int now = 0, hit;
+    if (STICK(g->sThumbRX, P_NEXT, 1)) now |= P_NEXT;
+    if (STICK(g->sThumbRX, P_PREV, -1)) now |= P_PREV;
+    if ((b & XINPUT_GAMEPAD_DPAD_UP) || STICK(g->sThumbLY, P_UP, 1)) now |= P_UP;
+    if ((b & XINPUT_GAMEPAD_DPAD_DOWN) || STICK(g->sThumbLY, P_DOWN, -1)) now |= P_DOWN;
+    if ((b & XINPUT_GAMEPAD_DPAD_LEFT) || STICK(g->sThumbLX, P_LEFT, -1)) now |= P_LEFT;
+    if ((b & XINPUT_GAMEPAD_DPAD_RIGHT) || STICK(g->sThumbLX, P_RIGHT, 1)) now |= P_RIGHT;
+#undef STICK
+    if (b & XINPUT_GAMEPAD_RIGHT_THUMB) now |= P_CLASH;
+    if ((b & menu) == menu) now |= P_MENU;
+    if (b & XINPUT_GAMEPAD_A) now |= P_A;
+    if (b & XINPUT_GAMEPAD_B) now |= P_B;
+    hit = now & ~prev;
+    prev = now;
+    if (help_on) { if (hit & (P_A | P_B | P_MENU)) toggle_help(); return; }
+    if (menu_on) {
+        if (hit & (P_UP | P_DOWN)) menu_move(hit & P_UP ? -1 : 1);
+        if (hit & (P_LEFT | P_RIGHT)) menu_act(hit & P_LEFT ? -1 : 1);
+        if (hit & P_A) menu_act(0);
+        else if (hit & P_B) menu_back();
+        else if (hit & P_MENU) menu_close();
+        return;
+    }
+    if (hit & P_MENU) { menu_open(); return; }
+    if ((hit & (P_NEXT | P_PREV)) && gl_ok) { video_select(hit & P_NEXT ? 1 : -1); set_title(); }
+    if ((hit & P_CLASH) && game_clash) clash_on = !clash_on;
+}
+
+/* [pad] fourway: the Horace games check up and down before left and right, so a stick pushed
+ * sideways a little off the horizontal went up or down. A diagonal keeps one axis: the stick's
+ * longer one; on the D-pad or the arrows, the direction just added (rolling the thumb to turn
+ * early in a maze), and while both stay held, the same one. */
+#define STICK_DEAD 16000   /* half the left stick's travel (XInput's 7849 moved at a touch: the user, 2026-12-02) */
+static uint8_t one_axis(uint8_t joy, int dx, int dy) {
+    static uint8_t last, sideways;
+    const uint8_t h = J_LEFT | J_RIGHT, v = J_UP | J_DOWN;
+    const int dead = STICK_DEAD;
+    int diagonal = (joy & h) && (joy & v);
+    if (diagonal && (abs(dx) > dead || abs(dy) > dead)) sideways = abs(dx) >= abs(dy);
+    else if (diagonal && !((last & h) && (last & v))) sideways = !(last & h);
+    last = joy;
+    return diagonal ? (uint8_t)(joy & ~(sideways ? v : h)) : joy;
+}
+/* The left stick by its angle, beyond the dead zone: eight sectors of 45 degrees, so a diagonal
+ * takes a push near 45 degrees (two separate axis thresholds made one from about 15 degrees off
+ * an axis: Head over Heels walked diagonally when meant straight). */
+static uint8_t stick_dirs(int x, int y) {
+    static const uint8_t dirs[8] = { J_RIGHT, J_RIGHT | J_UP, J_UP, J_UP | J_LEFT, J_LEFT, J_LEFT | J_DOWN,
+                                     J_DOWN, J_DOWN | J_RIGHT };
+    const double dead = STICK_DEAD;
+    if ((double)x * x + (double)y * y < dead * dead) return 0;
+    return dirs[(int)floor(atan2(y, x) / (PI / 4) + 0.5) & 7];
+}
+static void read_keys(void) {
+    XINPUT_GAMEPAD gp;
+    uint8_t joy = 0;
+    int dx = 0, dy = 0;   /* left stick */
+    memset(keyrow, 0x1F, 8);
+    kempston = 0;
+    if (test_in) {   /* --input in the window too (shaders, backgrounds): then the keyboard */
+        if (fread(keyrow, 1, 8, test_in) == 8) return;
+        fclose(test_in);
+        test_in = NULL;
+        memset(keyrow, 0x1F, 8);
+    }
+    if (SDL_GetKeyboardFocus() != wnd) return;
+    for (int r = 0; r < 8; r++)
+        for (int b = 0; b < 5; b++)
+            for (int k = 0; k < 2; k++)
+                if (keymap[r][b][k] && held(keymap[r][b][k])) press(r * 8 + b);
+    joy |= (held(SDLK_LEFT) ? J_LEFT : 0) | (held(SDLK_RIGHT) ? J_RIGHT : 0) | (held(SDLK_DOWN) ? J_DOWN : 0)
+         | (held(SDLK_UP) ? J_UP : 0) | (held(SDLK_RCTRL) ? J_FIRE : 0);
+    if (pad_get(&gp)) {
+        const XINPUT_GAMEPAD *g = &gp;
+        /* START and BACK reach the game when let go, for a few frames, and only if the other one was not pressed
+           meanwhile nor the menu opened: BACK + START open the menu, and the games whose pause is on BACK (or START)
+           took it from the first of the two and came back from the menu paused */
+        static int down[2], spoilt[2], pulse[2];   /* START, BACK */
+        pad_system(g);
+        for (int k = 0; k < 2; k++) {
+            WORD me = pad_buttons[6 + k], other = pad_buttons[7 - k];
+            if (g->wButtons & me) {
+                if (!down[k]) { down[k] = 1; spoilt[k] = 0; }
+                if ((g->wButtons & other) || menu_on || help_on) spoilt[k] = 1;
+            } else if (down[k]) {
+                down[k] = 0;
+                if (!spoilt[k]) pulse[k] = 6;
+            }
+        }
+        if (menu_on || help_on) { memset(keyrow, 0x1F, 8); return; }   /* opened just now: nothing for the game */
+        dx = g->sThumbLX;
+        dy = g->sThumbLY;
+        joy |= stick_dirs(dx, dy);
+        if (g->wButtons & XINPUT_GAMEPAD_DPAD_LEFT) joy |= J_LEFT;
+        if (g->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) joy |= J_RIGHT;
+        if (g->wButtons & XINPUT_GAMEPAD_DPAD_DOWN) joy |= J_DOWN;
+        if (g->wButtons & XINPUT_GAMEPAD_DPAD_UP) joy |= J_UP;
+        if (g->bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) joy |= J_FIRE;
+        for (int i = 0; i < 8; i++)
+            if (i < 6 ? (g->wButtons & pad_buttons[i]) != 0 : pulse[i - 6] && pulse[i - 6]--) {
+                if (game_pad_keys[i] == -1) joy |= J_FIRE;
+                else if (game_pad_keys[i] >= 0) press(game_pad_keys[i]);
+            }
+    }
+    if (game_pad_fourway) joy = one_axis(joy, dx, dy);
+    if (game_joystick == 0)
+        kempston = (uint8_t)(((joy & J_LEFT) << 1) | ((joy & J_RIGHT) >> 1) | (joy & (J_DOWN | J_UP | J_FIRE)));
+    else
+        for (int i = 0; i < 5; i++)
+            if (joy & (1 << i)) {
+                int k = game_joystick == 4 ? game_joy_keys[i] : joy_keys[game_joystick][i];   /* 4: keys from [pad] */
+                if (k >= 0) press(k);
+            }
+}
+static int pad_down(WORD buttons) {
+    XINPUT_GAMEPAD g;
+    return pad_get(&g) && (g.wButtons & buttons);
+}
+/* Pause, the menu and the keys page hold the game; the menu, shaders and full screen still work */
+static void hold(void) {
+    const WORD closers = XINPUT_GAMEPAD_A | XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START;
+    XINPUT_GAMEPAD g;
+    if (!paused && !help_on && !menu_on) return;
+    while (paused || help_on || menu_on) {
+        SDL_Delay(20);
+        if (pad_get(&g)) pad_system(&g);
+        shade_rest();
+        render(); present(); pump();
+    }
+    while (held(SDLK_RETURN) || held(SDLK_SPACE) || held(SDLK_ESCAPE) || pad_down(closers)) {   /* what closed it is not for the game */
+        SDL_Delay(20); render(); present(); pump();
+    }
+}
+
+/* ---- sound: the frame that ended at the last interrupt becomes SAMPLES samples ---- */
+static void open_audio(void) {
+    SDL_AudioSpec spec = { SDL_AUDIO_S16, 1, RATE };
+    SDL_AudioSpec dev;
+    int frames = 0, chunk;
+    if ((aout = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL)) == NULL) return;
+    /* a device that takes a big chunk at once (some Linux sound servers, Bluetooth) would empty a shorter queue at
+       each take: keep its chunk and two frames more queued */
+    if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(aout), &dev, &frames) && dev.freq > 0) {
+        chunk = (int)((int64_t)frames * RATE / dev.freq) + 2 * SAMPLES;
+        if (chunk > aout_max) aout_max = chunk;
+    }
+    SDL_ResumeAudioStreamDevice(aout);
+}
+static void audio_mix(int16_t *out) {   /* the frame that ended at the last interrupt: beeper + instrument */
+    int64_t w0 = (int64_t)next_int - 2 * FRAME_T;
+    static double dc_x, dc_y;
+    int e = 0, n = 0, lev = aud_level;
+    for (int i = 0; i < SAMPLES; i++) {
+        int64_t s0 = w0 + (int64_t)i * FRAME_T / SAMPLES, s1 = w0 + (int64_t)(i + 1) * FRAME_T / SAMPLES;
+        int64_t t = s0, on = 0;
+        double music = 0, x;
+        while (e < nev && ev_t[e] < s1) {
+            int64_t et = ev_t[e] > s0 ? ev_t[e] : s0;
+            if (lev) on += et - t;
+            t = et;
+            lev = ev_v[e++];
+        }
+        if (lev) on += s1 - t;
+        for (; n < nnotes && notes[n].t < s1; n++) {
+            if (notes[n].sfx) sfx_event(&notes[n]);
+            else voice_event(&notes[n]);
+        }
+        for (int v = 0; v < NVOICE; v++)
+            if (voices[v].on) music += voice_sample(&voices[v], s0);
+        if (instrument == INSTR_GUITAR) {   /* a high-gain amp on all strings together, then the cabinet */
+            static double hp_x, hp_y, cab1, cab2;
+            double h = 0.97 * (hp_y + music - hp_x), d;   /* high-pass about 200 Hz: tight bass */
+            hp_x = music;
+            hp_y = h;
+            d = tanh(18.0 * h);                            /* first stage: hard into saturation */
+            d = tanh(3.0 * d + 0.3) - tanh(0.3);           /* second, asymmetric: even harmonics */
+            cab1 += 0.38 * (d - cab1);                     /* cabinet: two poles about 3.3 kHz */
+            cab2 += 0.38 * (cab1 - cab2);
+            music = cab2 * 0.85;
+        }
+        for (int k = 0; k < NSFX; k++)
+            if (sfx[k].kind) music += sfx_sample(&sfx[k], s0);
+        x = (double)on * VOLUME / (s1 - s0) + music * MUSIC_VOLUME;
+        dc_y = x - dc_x + 0.998 * dc_y;   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a beeper */
+        dc_x = x;                         /* left high fades to 0, so no click where the sound device runs dry */
+        x = dc_y;
+        out[i] =(int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+    }
+    aud_level = (uint8_t)lev;
+    nev -= e;
+    memmove(ev_t, ev_t + e, nev * sizeof *ev_t);
+    memmove(ev_v, ev_v + e, nev);
+    nnotes -= n;
+    memmove(notes, notes + n, nnotes * sizeof *notes);
+}
+static void audio_frame(void) {
+    static Uint64 freq, last;
+    int16_t buf[SAMPLES];
+    if (!aout) {   /* no sound device: pace with the clock */
+        Uint64 now;
+        if (!freq) { freq = SDL_GetPerformanceFrequency(); last = SDL_GetPerformanceCounter(); }
+        while ((now = SDL_GetPerformanceCounter()) - last < freq / 50) SDL_Delay(1);
+        last += freq / 50;
+        if (now - last > freq / 5) last = now;
+        nev = 0;
+        nnotes = 0;
+        return;
+    }
+    while (SDL_GetAudioStreamQueued(aout) > aout_max * (int)sizeof *buf) SDL_Delay(1);
+    audio_mix(buf);
+    SDL_PutAudioStreamData(aout, buf, sizeof buf);
+}
+
+/* ---- frames ---- */
+static uint32_t crc32(const uint8_t *p, size_t n) {
+    uint32_t c = 0xFFFFFFFF;
+    while (n--) { c ^= *p++; for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320 & (0u - (c & 1))); }
+    return ~c;
+}
+static void save_bmp(const char *suffix) {
+    char name[MAX_PATH];
+    BITMAPFILEHEADER fh = { 0x4D42, 0, 0, 0, sizeof fh + sizeof(BITMAPINFOHEADER) };
+    BITMAPINFOHEADER ih = { sizeof ih, SW, -SH, 1, 32, BI_RGB };
+    FILE *f;
+    sprintf(name, "%s-%s.bmp", shot_prefix, suffix);
+    if (!(f = fopen(name, "wb"))) return;
+    fh.bfSize = fh.bfOffBits + SW * SH * 4;
+    fwrite(&fh, sizeof fh, 1, f);
+    fwrite(&ih, sizeof ih, 1, f);
+    fwrite(pix, SW * SH * 4, 1, f);
+    fclose(f);
+}
+static FILE *wav_out;   /* --wav FILE (test runs): the sound of every frame, beeper and instrument */
+static uint32_t wav_bytes;
+static void wav_header(void) {
+    uint32_t h[11] = { 0x46464952, 36 + wav_bytes, 0x45564157, 0x20746D66, 16, 1 | 1 << 16, RATE, RATE * 2,
+                       2 | 16 << 16, 0x61746164, wav_bytes };   /* RIFF, WAVE, fmt: PCM mono 16 bit, data */
+    fseek(wav_out, 0, SEEK_SET);
+    fwrite(h, sizeof h, 1, wav_out);
+}
+void frame_end(void) {
+    frame_no++;
+    cheats_apply(-1);   /* the game may write those bytes back (a new game) */
+    hiscore_frame();
+    if (test_frames && wav_out) {
+        int16_t buf[SAMPLES];
+        audio_mix(buf);
+        fwrite(buf, sizeof buf, 1, wav_out);
+        wav_bytes += sizeof buf;
+        if (frame_no >= test_frames) { wav_header(); fclose(wav_out); }
+    }
+    if (test_frames && (frame_no == shot_frame || (shot_every && frame_no % shot_every == 0))) {
+        int on = clash_on;   /* same frame, original and fixed colours */
+        char orig[32], fix[32];
+        sprintf(orig, shot_every ? "%u-orig" : "orig", frame_no);
+        sprintf(fix, shot_every ? "%u-fix" : "fix", frame_no);
+        clash_on = 0; render(); save_bmp(orig);
+        clash_on = 1; render(); save_bmp(fix);
+        clash_on = on;
+    }
+    if (test_frames) {
+        printf("%u %08x %04x %04x %04x %04x %04x %04x %04x %llu\n", frame_no, crc32(mem + 0x4000, 0xC000),
+               rAF, rBC, rDE, rHL, rIX, rIY, rSP, (unsigned long long)T);
+        if (frame_no >= test_frames) {
+            for (int i = 0; report && i < 65536; i++)
+                if (report[i][0] || report[i][2])
+                    printf("R %04x %u %u %u %u\n", i, report[i][0], report[i][1], report[i][2], report[i][3]);
+            for (int i = 0; watch && i < 65536; i++)
+                if (watch[i][0]) printf("W %04x %u %u\n", i, watch[i][0], watch[i][1]);
+            FILE *f = dump_path ? fopen(dump_path, "wb") : NULL;   /* --dump: the 64K at the last frame */
+            if (f) { fwrite(mem, 1, sizeof mem, f); fclose(f); }
+            fflush(stdout);
+            exit(0);
+        }
+        if (!test_in || fread(keyrow, 1, 8, test_in) != 8) memset(keyrow, 0x1F, 8);
+        return;
+    }
+    audio_frame();
+    render();
+    present();
+    pump();
+    hold();
+    read_keys();
+}
+
+/* the loader's "press a key" on the loading screen */
+static void wait_key(void) {
+    for (int pressed = 0; !pressed; ) {
+        frame_no++;
+        audio_frame();
+        render();
+        present();
+        pump();
+        hold();
+        read_keys();
+        for (int r = 0; r < 8; r++) pressed |= keyrow[r] != 0x1F;
+        pressed |= kempston;
+    }
+}
+
+int main(int argc, char **argv) {
+    int check_shaders = 0, border_arg = -1;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
+        else if (!strcmp(argv[i], "--check-shaders")) check_shaders = 1;
+        else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_path = argv[++i];
+        else if (!strcmp(argv[i], "--report")) report = calloc(65536, sizeof *report);
+        else if (!strcmp(argv[i], "--watch") && i + 2 < argc) {   /* trace builds: W <pc> <writes> <bits set> */
+            watch_lo = (uint16_t)strtol(argv[++i], NULL, 0);
+            watch_hi = (uint16_t)strtol(argv[++i], NULL, 0);
+            watch = calloc(65536, sizeof *watch);
+        }
+        else if (!strcmp(argv[i], "--clash")) clash_on = 1;   /* start with the colour clash fix on */
+        else if (!strcmp(argv[i], "--fullscreen")) start_full = 1;
+        else if (!strcmp(argv[i], "--bg")) bg_on = 1;   /* start with the background on */
+        else if (!strcmp(argv[i], "--bezel") && i + 1 < argc) bezel_file = argv[++i];   /* a frame at full screen (QOI) */
+        else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) cheat_on[atoi(argv[++i]) & 7] = 1;   /* cheat N (0-7) on */
+        else if (!strcmp(argv[i], "--hiscore")) hs_test = 1;   /* [hiscore] in a test run too (its .hiscore next to the exe) */
+        else if (!strcmp(argv[i], "--menu") && i + 1 < argc) {   /* --shot: the menu on item N (the cheats' page from M_BACK) */
+            menu_on = 1; menu_sel = atoi(argv[++i]); menu_page = menu_sel >= M_SHADE ? 2 : menu_sel >= M_BACK;
+        }
+        else if (!strcmp(argv[i], "--border") && i + 1 < argc && border_from(argv[i + 1]) >= 0)
+            border_arg = border_from(argv[++i]);   /* full, mini, none (else zxrecomp.ini, else mini) */
+        else if (!strcmp(argv[i], "--music") && i + 1 < argc) {   /* start with the music on an instrument */
+            for (int k = 0; k < INSTRUMENTS; k++)
+                if (!strcmp(argv[i + 1], instr_names[k])) instrument = k;
+            i++;
+        }
+        else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
+            if ((wav_out = fopen(argv[++i], "wb")) != NULL) wav_header();
+        }
+        else if (!strcmp(argv[i], "--shot") && i + 2 < argc) {
+            shot_frame = (unsigned)atoi(argv[++i]);
+            shot_prefix = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--shot-every") && i + 2 < argc) {
+            shot_every = (unsigned)atoi(argv[++i]);
+            shot_prefix = argv[++i];
+        }
+        else if (!strcmp(argv[i], "--trace") && i + 2 < argc) {
+            trace_from = (unsigned)atoi(argv[++i]);
+            trace_to = (unsigned)atoi(argv[++i]);
+        }
+    }
+    if (check_shaders) {
+        open_window();
+        if (!gl_ok) { printf("OpenGL 2 not available\n"); return 1; }
+        return video_check();
+    }
+    for (int v = 0; v < 256; v++) {
+        int p = v ^ v >> 4;
+        p ^= p >> 2; p ^= p >> 1;
+        sz53p_tab[v] = (uint8_t)((v & 0xA8) | (v ? 0 : 0x40) | (p & 1 ? 0 : 0x04));
+    }
+    memset(keyrow, 0x1F, 8);
+    game_init();
+    hs_on = game_hiscore[0][1] && (!test_frames || hs_test);
+    if (hs_on) {
+        atexit(hiscore_flush);
+        if (!game_hiscore_hook) hiscore_restore();   /* else at restore_at, after the game's own clear */
+    }
+    next_int = T / FRAME_T * FRAME_T;
+    if (T >= next_int + INT_LEN) next_int += FRAME_T;
+    if (!test_frames || shot_frame || shot_every)
+        for (int c = 0; c < 768; c++) colour_cell(c, mem[0x5800 + c]);   /* clash fix starts from the initial screen */
+    if (test_frames && (shot_frame || shot_every)) load_backgrounds();   /* --bg in shots: at the Spectrum's resolution */
+    if (border_arg >= 0) border_px = border_arg;   /* shots too */
+    if (!test_frames) {
+        char name[16];
+        load_backgrounds();
+        if (border_arg >= 0) {}
+        else if (video_ini_get("border", name, sizeof name) && border_from(name) >= 0) border_px = border_from(name);
+        if (video_ini_get("rumble", name, sizeof name)) rumble_on = strcmp(name, "off") != 0;
+        open_window();
+        if (start_full) toggle_fullscreen();
+        open_audio();
+        if (game_wait_key) wait_key();
+    }
+    z80_run();
+    return 0;
+}

@@ -1,0 +1,2 @@
+# run by bash in WSL and on Linux: never CRLF, whatever core.autocrlf says
+*.sh text eol=lf

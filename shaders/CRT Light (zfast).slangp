@@ -1,0 +1,6 @@
+# CRT Light (zfast): crt/zfast-crt.slangp from libretro/slang-shaders (licences in each file), paths moved to slang/
+shaders = 1
+
+shader0 = "slang/crt/shaders/zfast_crt/zfast_crt_finemask.slang"
+filter_linear0 = true
+scale_type0 = viewport

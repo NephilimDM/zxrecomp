@@ -1,0 +1,84 @@
+# ZX Recomp
+
+ZX Recomp turns your own copy of a ZX Spectrum game into a native Windows game. The game's Z80 code is translated to
+C and compiled on your PC: the game runs natively, not in an emulator.
+
+No game is included. You need the game's tape (.tzx, .tap) or a snapshot of it (.z80, .sna, .szx). The launcher
+recognises the known releases (the TOSEC dumps) and builds each game it finds in your games folder, in a few seconds.
+
+## Features
+
+- A full-screen launcher for a controller, the keyboard or the mouse: the games' screens, facts and videos (from a
+  Batocera or RetroBat gamelist, if your games have one), each game's character walking along the bottom
+- Colour clash fix: the sprites keep their own colours (in the games that have one)
+- Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
+- RetroArch slang shader presets (CRT, scanlines and more), through librashader
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 28 games)
+- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
+
+## Supported games
+
+- Alien 8 (Ultimate Play the Game, 1985)
+- Ant Attack (Quicksilva, 1983)
+- Atic Atac (Ultimate Play the Game, 1983)
+- Back to Skool (Microsphere, 1985)
+- Bruce Lee (U.S. Gold, 1985)
+- Cookie (Ultimate Play the Game, 1983)
+- Firelord (Hewson Consultants, 1986)
+- Frankie Goes to Hollywood (Ocean Software, 1985)
+- Head over Heels (Ocean, 1987)
+- Horace Goes Skiing (Melbourne House, 1982)
+- Hungry Horace (Melbourne House, 1982)
+- IK+ (System 3, 1987)
+- Jet Set Willy (Software Projects, 1984)
+- Jetpac (Ultimate Play the Game, 1983)
+- Knight Lore (Ultimate Play the Game, 1984)
+- Lunar Jetman (Ultimate Play the Game, 1983)
+- Manic Miner (Bug-Byte Software, 1983)
+- Mikie (Imagine Software, 1985)
+- Pssst (Ultimate Play the Game, 1983)
+- Pyjamarama (Mikro-Gen, 1984)
+- Saboteur! (Durell Software, 1985)
+- Saboteur II (Durell Software, 1987)
+- Sabre Wulf (Ultimate Play the Game, 1984)
+- Scuba Dive (Durell Software, 1983)
+- Skool Daze (Microsphere, 1984)
+- The Great Escape (Ocean Software, 1986)
+- The Trap Door (Piranha, 1986)
+- The Way of the Exploding Fist (Melbourne House, 1985)
+- Underwurlde (Ultimate Play the Game, 1984)
+- Zombie Zombie (Quicksilva, 1984)
+
+The releases each game accepts, its keys and its controller buttons are in the release's README.txt.
+
+## How to use
+
+1. Unzip the release and run `ZX Recomp.exe` (Windows 10 or 11, 64-bit).
+2. In the menu choose your games folder: the launcher finds the supported games in it and builds them. Or choose
+   your copy of one game at a time.
+3. Play. The built games are in the Games folder next to the launcher and also run on their own.
+
+ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the release's `recomplauncher.json` asks
+for your games folder, builds the games found in it (`ZX Recomp.exe --prepare <folder>`, no window) and starts the
+launcher, its settings, games and records kept in Recomp Launcher's data folder.
+
+## How it works
+
+For each game a recipe (`recipes/`) says where its instructions are and what the game needs, without any of the
+game's bytes. The launcher loads your tape as a Spectrum would (SkoolKit), translates the code it finds there to C
+(`recomp.py`), and compiles it with the bundled TinyCC together with the runtime (`spectrum.c`, `video.c`: the
+window, sound and controllers through SDL 3, the picture through OpenGL and librashader) into one exe.
+
+From the source tree, `launcher.bat` runs the launcher (Python 3.12; PySide6, SkoolKit and Pillow from
+`third_party/python`).
+
+## Licence
+
+ZX Recomp is free software under the GNU General Public License version 3 (`LICENSE`).
+
+Included software: SkoolKit (GPL-3.0-or-later), TinyCC (LGPL-2.1), SDL 3 (zlib), librashader (MPL-2.0),
+FFmpeg (LGPL-2.1-or-later, only what MP4 videos need), Qt and PySide6 (LGPL-3.0), Pillow (MIT-CMU), Python (PSF), and
+shader presets from libretro/slang-shaders (licences in each file). Several recipes use instruction addresses from
+disassemblies made with SkoolKit by Richard Dymond and nzeemin.
+
+ZX Recomp is not affiliated with the games' publishers or rights holders; the games' names belong to their owners.

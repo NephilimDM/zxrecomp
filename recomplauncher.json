@@ -1,0 +1,25 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "ZX Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "The folder where you keep your ZX Spectrum games: tapes (.tzx, .tap) or snapshots (.z80, .sna, .szx), also in zip files",
+      "help": "The supported games are found in it and its subfolders and built, each from your own copy (the known releases whatever their names, any other by the game's name in the file name).",
+      "formats": [{ "type": "folder" }]
+    }
+  ],
+  "prepare": {
+    "label": "Find and build your games",
+    "program": ["ZX Recomp.exe"],
+    "args": ["--prepare", "{input:game}"],
+    "env": { "ZXRECOMP_DATA": "{data}" },
+    "done": ["{data}/Games/SDL3.dll"]
+  },
+  "start": {
+    "program": ["ZX Recomp.exe"],
+    "env": { "ZXRECOMP_DATA": "{data}" }
+  },
+  "saves": ["{data}/settings.json", "{data}/Games/*.hiscore", "{data}/Games/*.ini"]
+}
