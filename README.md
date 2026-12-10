@@ -1,6 +1,6 @@
 # ZX Recomp
 
-ZX Recomp turns your own copy of a ZX Spectrum game into a native Windows game. The game's Z80 code is translated to
+ZX Recomp turns your own copy of a ZX Spectrum game into a native Windows or Linux game. The game's Z80 code is translated to
 C and compiled on your PC: the game runs natively, not in an emulator.
 
 No game is included. You need the game's tape (.tzx, .tap) or a snapshot of it (.z80, .sna, .szx). The launcher
@@ -53,12 +53,15 @@ The releases each game accepts, its keys and its controller buttons are in the r
 
 ## How to use
 
-1. Unzip the release and run `ZX Recomp.exe` (Windows 10 or 11, 64-bit).
+1. Download the release from the [Releases](https://github.com/NephilimDM/zxrecomp/releases) page.
+   - Windows (10 or 11, 64-bit): unzip `ZXRecomp-<version>.zip` and run `ZX Recomp.exe`.
+   - Linux (64-bit, X11 or Wayland desktop, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later):
+     extract `ZXRecomp-<version>-linux.tar.gz` and run `ZX Recomp`.
 2. In the menu choose your games folder: the launcher finds the supported games in it and builds them. Or choose
    your copy of one game at a time.
 3. Play. The built games are in the Games folder next to the launcher and also run on their own.
 
-ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the release's `recomplauncher.json` asks
+ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the Windows release's `recomplauncher.json` asks
 for your games folder, builds the games found in it (`ZX Recomp.exe --prepare <folder>`, no window) and starts the
 launcher, its settings, games and records kept in Recomp Launcher's data folder.
 
@@ -67,7 +70,7 @@ launcher, its settings, games and records kept in Recomp Launcher's data folder.
 For each game a recipe (`recipes/`) says where its instructions are and what the game needs, without any of the
 game's bytes. The launcher loads your tape as a Spectrum would (SkoolKit), translates the code it finds there to C
 (`recomp.py`), and compiles it with the bundled TinyCC together with the runtime (`spectrum.c`, `video.c`: the
-window, sound and controllers through SDL 3, the picture through OpenGL and librashader) into one exe.
+window, sound and controllers through SDL 3, the picture through OpenGL and librashader) into one program.
 
 From the source tree, `launcher.bat` runs the launcher (Python 3.12; PySide6, SkoolKit and Pillow from
 `third_party/python`).
@@ -78,7 +81,9 @@ ZX Recomp is free software under the GNU General Public License version 3 (`LICE
 
 Included software: SkoolKit (GPL-3.0-or-later), TinyCC (LGPL-2.1), SDL 3 (zlib), librashader (MPL-2.0),
 FFmpeg (LGPL-2.1-or-later, only what MP4 videos need), Qt and PySide6 (LGPL-3.0), Pillow (MIT-CMU), Python (PSF), and
-shader presets from libretro/slang-shaders (licences in each file). Several recipes use instruction addresses from
+shader presets from libretro/slang-shaders (licences in each file). The Linux release also includes the GNU C Library's
+and the Linux kernel's headers and start files the games are built with (LGPL-2.1-or-later, GPL-2.0 with the Linux
+syscall note). Several recipes use instruction addresses from
 disassemblies made with SkoolKit by Richard Dymond and nzeemin.
 
 ZX Recomp is not affiliated with the games' publishers or rights holders; the games' names belong to their owners.
