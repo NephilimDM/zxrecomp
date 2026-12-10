@@ -67,8 +67,8 @@ launcher, its settings, games and records kept in Recomp Launcher's data folder.
 
 ## How it works
 
-For each game a recipe (`recipes/`) says where its instructions are and what the game needs, without any of the
-game's bytes. The launcher loads your tape as a Spectrum would (SkoolKit), translates the code it finds there to C
+ZX Recomp contains none of the games' bytes: everything comes from your copy. The launcher loads your tape as a
+Spectrum would (SkoolKit), translates the code it finds there to C
 (`recomp.py`), and compiles it with the bundled TinyCC together with the runtime (`spectrum.c`, `video.c`: the
 window, sound and controllers through SDL 3, the picture through OpenGL and librashader) into one program.
 
