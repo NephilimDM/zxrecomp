@@ -87,8 +87,10 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
   and its [a] dumps, which have slightly different code
 - Pssst (Ultimate Play the Game, 1983): "Pssst (1983)(Ultimate Play The Game)(16K)", also its
   [a] dumps and the Sinclair Research re-release
-- Bruce Lee (U.S. Gold, 1985): "Bruce Lee (1985)(U.S. Gold)" as .tzx, also the Erbe re-release
-  with SpeedLock 1 (TOSEC's other dumps have other code or blocks that cannot be read)
+- Bruce Lee (U.S. Gold, 1985): "Bruce Lee (1985)(U.S. Gold)" as .tzx, also its [SpeedLock 1] .tzx,
+  the Erbe re-release with SpeedLock 1 and Disprosoft's (BR); and its [a] release, the same game
+  built another way: the [a] .z80 and .tap, the [a3], [a4] and [a5] .z80 and two hacked tapes
+  (TOSEC's other dumps have other code or blocks that cannot be read)
 - Sabre Wulf (Ultimate Play the Game, 1984): "Sabre Wulf (1984)(Ultimate Play The Game)" as .tzx,
   also its [a2] .tzx, its [a] .tap and the Dro Soft re-release (TOSEC's main .tap, .z80 and .sna
   have other code)
@@ -136,6 +138,12 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
   (1984)(Ocean)" as .tap, both days on one tape (= "Daley Thompson's Decathlon (Europe)"), for
   both games; also each day's own .tzx and .z80 ("- Day 1", "- Day 2"), the Zafi Chip
   re-releases and some [a] dumps (not those SkoolKit cannot load)
+- Pentagram (Ultimate Play the Game, 1986): "Pentagram (1986)(Ultimate Play The Game)" as
+  .tzx (= "Pentagram (Europe)"), also its .z80 snapshots and three hacked .tap releases (one
+  translated into Russian); not the .tap and the [a] .tzx, whose loader SkoolKit cannot finish
+- Monty on the Run (Gremlin Graphics, 1985): "Monty on the Run (1985)(Gremlin Graphics)" as .tzx
+  (= "Monty on the Run (Europe)") or .z80, also its sides A and B, the Kixx re-release, its [a]
+  .tap and most [a] dumps (not the main .tap, the [a2] .tap, one [a] .tzx nor the .scl)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -198,6 +206,11 @@ Knight Lore: 0 starts; the menu starts on Kempston with directional control: the
 the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M picks up
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
 Symbol Shift turn right, row A-L forward, row Q-P jump, 1-0 pick up or drop. F3: Sabreman in white. F7: the tunes on a synth.
+Pentagram: 0 starts; the menu starts on Kempston: stick up or the up arrow walks, left/right
+turn, down jumps, A, right trigger or right Ctrl cast a spell, B or M picks up or drops,
+START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N Symbol Shift
+turn right, row A-L forward, Q E T U O jump, W R Y I P cast a spell, 1-0 pick up or drop.
+F3: Sabreman in white. F4: a forest or an old temple behind the rooms. F7: the tunes on a synth.
 Head over Heels: any key moves the menu cursor, ENTER selects (the joystick menu starts on
 Kempston). Jump 0 Space Symbol Shift M N B, carry ENTER L K J, fire Shift Z X C V, swop
 S D F G. Controller: stick moves, A or right trigger jump, B carry, X fire, Y swop,
@@ -305,6 +318,11 @@ Y or N; then your name: M and N go round the letters, Symbol Shift picks one. Ke
 and M right foot in turn to run, Symbol Shift jumps or throws. Controller: START = 2 (Kempston),
 left and right in turn to run, A or right trigger jumps or throws. F7: the tunes (before each
 event, at the end of the day) on a synth.
+Monty on the Run: on the menu up and down move the star, jump picks it: 1 the Freedom Kit (choose
+five things), 2 high scores, 3 play; hold the key, the menu looks at the keys between the
+tune's notes. Q W left and right, row Y-P up, row H-Enter down, row Space-B jump; 6 7 8 9 0 too
+(Sinclair joystick). Controller: stick moves, A or right trigger jumps. F3: Monty and the
+creatures in their own colours. F7: the menu's tune on a synth.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

@@ -13,7 +13,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 28 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 30 games)
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
 
 ## Supported games
@@ -37,6 +37,8 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Lunar Jetman (Ultimate Play the Game, 1983)
 - Manic Miner (Bug-Byte Software, 1983)
 - Mikie (Imagine Software, 1985)
+- Monty on the Run (Gremlin Graphics, 1985)
+- Pentagram (Ultimate Play the Game, 1986)
 - Pssst (Ultimate Play the Game, 1983)
 - Pyjamarama (Mikro-Gen, 1984)
 - Saboteur! (Durell Software, 1985)

@@ -336,7 +336,7 @@ def dec_ed(cx):
             return Ins(2, '', 14, 2, ('ret', None, 0))
         if z == 6:
             return Ins(2, f'IM = {(0, 0, 1, 2)[y & 3]};', 8, 2)
-        body = ('rI = rA;', 'Rc = rA; R7 = rA & 0x80;', 'ld_a_ir(rI);', 'ld_a_ir(R_VALUE);',
+        body = ('rI = rA;', 'rzx_end += (uint32_t)rA - Rc; Rc = rA; R7 = rA & 0x80;', 'ld_a_ir(rI);', 'ld_a_ir(R_VALUE);',
                 'rrd();', 'rld();', '', '')[y]
         return Ins(2, body, (9, 9, 9, 9, 18, 18, 8, 8)[y], 2)
     if x == 2 and z <= 1 and y >= 4:
@@ -355,7 +355,8 @@ def dec_ed(cx):
 def calc_returns(mem, p):
     """Where code goes on after the ROM calculator's bytecode at p (RST $28): after each end-calc
     ($38) reached, following its jumps (jump-true $00, jump $33, dec-jr-nz $35: an offset byte
-    from that byte) and skipping stk-data's number ($34: 1-4 bytes, and one for an exponent of 0)."""
+    from that byte) and skipping stk-data's number ($34: 1-4 bytes, and one for an exponent of 0) and a series'
+    constants ($86, $88, $8C: that many numbers of the same form; SIN's held a $38, and CIRCLE needs SIN)."""
     todo, seen, out = [p], set(), set()
     while todo:
         q = todo.pop()
@@ -369,9 +370,12 @@ def calc_returns(mem, p):
             todo.append((q + 1 + (mem[(q + 1) & 0xFFFF] ^ 0x80) - 0x80) & 0xFFFF)
             if op != 0x33:
                 todo.append((q + 2) & 0xFFFF)
-        elif op == 0x34:
-            b = mem[(q + 1) & 0xFFFF]
-            todo.append((q + 2 + (b >> 6) + 1 + (0 if b & 0x3F else 1)) & 0xFFFF)
+        elif op == 0x34 or 0x80 <= op <= 0x9F:
+            r = (q + 1) & 0xFFFF
+            for _ in range(1 if op == 0x34 else op & 0x1F):
+                b = mem[r]
+                r = (r + 1 + (b >> 6) + 1 + (0 if b & 0x3F else 1)) & 0xFFFF
+            todo.append(r)
         else:
             todo.append((q + 1) & 0xFFFF)
     return sorted(out)
@@ -425,8 +429,9 @@ def successors(a, ins, mem):
         return tgt
     if kind == 'call' and ins.size == 1 and tgt == [0x08]:
         return tgt   # RST 8 is followed by an error code and never returns
-    if kind == 'call' and ins.size == 1 and tgt == [0x28]:
-        return tgt + calc_returns(mem, nxt)   # RST $28: calculator bytecode, then code again
+    if kind == 'call' and ((ins.size == 1 and tgt == [0x28]) or (tgt in ([0x335E], [0x3362]) and f[1] is None)):
+        # RST $28, or CALL GEN-ENT-1 / GEN-ENT-2 (the series generator's, $344A, $345D): calculator bytecode, then code
+        return tgt + calc_returns(mem, nxt)
     if kind == 'call' and tgt and tgt[0] in CALL_DATA:
         return tgt + [call_data_end(mem, nxt, CALL_DATA[tgt[0]])]   # inline data, then the code it returns to
     return tgt + [nxt]   # a CALL also returns to the next instruction
@@ -453,9 +458,10 @@ def c_code(a, ins):
     if kind == 'seq':
         return s + chk_next, True
     if kind == 'ei':
-        return s + ' EICHK();', True
+        return s + f' EICHK(); RZXCHK({h4(ALIAS.get(nxt, nxt))});', True
     if kind == 'halt':
-        return s + f' if (IFF && T % FRAME_T < INT_LEN) {{ CHK({h4(nxt)}); goto L_{nxt:04x}; }} {go(a)}', False
+        loop = go(a) if a in REDIRECT else f'CHKH({h4(ALIAS.get(a, a))}); goto L_{a:04x};'   # CHKH: a replay returns past it
+        return s + f' if (IFF && T % FRAME_T < INT_LEN) {{ CHK({h4(nxt)}); goto L_{nxt:04x}; }} {loop}', False
     if kind == 'jp':
         return f'{s} {go(f[1])}', False
     if kind == 'rep':
@@ -1220,6 +1226,8 @@ def translate(cfg_file, out_dir, tape=None):
     if not isinstance(out_dir, dict):
         os.makedirs(out_dir, exist_ok=True)
     cfg_dir = os.path.dirname(os.path.abspath(cfg_file))
+    if os.environ.get('ZXRECOMP_NOFIX'):   # build.ps1 -NoFix: without the disassembly's bug fixes, as the recordings played
+        cfg['fix'] = 'none'
     tape = tape or (os.path.join(cfg_dir, cfg['tape']) if 'tape' in cfg else None)
     smc = {int(k, 0): v for k, v in cfg.get('smc', {}).items()}
     start = cfg['start']
@@ -1252,6 +1260,9 @@ def translate(cfg_file, out_dir, tape=None):
                                 cfg.get('tape_start', 1))
     kept = [(c['to'], bytes(mem[c['to']:c['to'] + copy_len(c)])) for c in cfg.get('copy', []) if c.get('swap')]
     apply_copies(mem, cfg)   # before the version check: the copied code is code too
+    if os.environ.get('ZXRECOMP_ROM'):   # build.ps1 -Rom128: a 128K-made recording's ROM, its 48 BASIC one (SkoolKit's)
+        with open(os.path.join(os.path.dirname(ROM48), os.environ['ZXRECOMP_ROM']), 'rb') as f:
+            mem[:0x4000] = f.read()   # all of it: Hungry Horace's BASIC runs its patches too (only the interrupt's: out of step sooner)
     if tape and code and 'code_crc' in cfg and code_crc(mem, code, smc) != cfg['code_crc']:
         sys.exit(f'{os.path.basename(tape)} is not the version of {cfg["title"]} this recipe was made for')
     if not tape or not tape.lower().endswith(SNAPSHOTS):

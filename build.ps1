@@ -5,10 +5,18 @@
 #   .\build.ps1 jetpac -Tcc      -> compile with third_party\tcc (TinyCC) instead of Visual Studio,
 #                                   as the launcher does on players' PCs (no icon resource)
 #   .\build.ps1 jetpac -Tape x.z80   -> from this tape or snapshot instead of game.toml's
-param([Parameter(Mandatory)][string]$Game, [switch]$Trace, [switch]$TestOnly, [switch]$Tcc, [string]$Tape)
+#   .\build.ps1 cookie -TestOnly -Rom128 -> build\<name>-128: the 128K's 48 BASIC ROM in place of the 48K's, to replay
+#                                   a recording made on a 128K (private/scripts/rzx_replay.py; not for players)
+#   .\build.ps1 jetsetwilly -TestOnly -NoFix -> build\<name>-nofix: without game.toml's fix (the disassembly's bug
+#                                   fixes), to replay recordings of the original game (not for players)
+param([Parameter(Mandatory)][string]$Game, [switch]$Trace, [switch]$TestOnly, [switch]$Tcc, [string]$Tape, [switch]$Rom128, [switch]$NoFix)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $out = Join-Path $root "build\$Game"
+$env:ZXRECOMP_ROM = ''
+if ($Rom128) { $out += '-128'; $env:ZXRECOMP_ROM = '128-1.rom' }
+$env:ZXRECOMP_NOFIX = ''
+if ($NoFix) { $out += '-nofix'; $env:ZXRECOMP_NOFIX = '1' }
 
 $tapeArg = @()
 if ($Tape) { $tapeArg += (Resolve-Path $Tape).Path }

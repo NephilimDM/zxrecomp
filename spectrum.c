@@ -9,6 +9,8 @@
  *   game-test.exe --test N [--input keys.bin] [--trace FROM TO]
  *       headless: one line per frame (CRC of RAM + registers) for verify.py;
  *       keys.bin holds the 8 keyboard half-rows to apply after each frame.
+ *   game-test.exe --test N --rzx replay.bin | --state state.bin
+ *       a recorded game replayed (private/scripts/rzx_replay.py), or a start from a saved moment
  *   game-test.exe --check-shaders    compile every shader in shaders\ and report */
 #define WIN32_LEAN_AND_MEAN
 #include "plat.h"   /* Windows or Linux: what the runtime asks of the system itself */
@@ -89,6 +91,25 @@ static unsigned shot_frame, shot_every;   /* --shot N PREFIX: frame N as PREFIX-
                                              --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp... */
 static const char *shot_prefix;
 static FILE *test_in;
+int rzx_on;                 /* --rzx: a recording replayed (load_rzx, rzx_irq, io_in) */
+uint32_t rzx_end;           /* the R count at which the recording's frame ends (LD R,A moves it with R) */
+static uint8_t *rzx_data;
+static long rzx_len, rzx_pos, rzx_in, rzx_in_end;
+static uint32_t rzx_frame;
+/* --reads FILE (test runs): a recording's key reads in order (private/scripts/rzx_keys.py: port, value, frame; 7 bytes
+   each), each keyboard read of the game given the next one for that half-row: another machine's recording played here
+   (Head over Heels recorded on a 128K). A read that finds none of its row in the next 16 is a miss: nothing pressed */
+static uint8_t *reads_data;
+static long reads_n, reads_pos, reads_xpos, reads_miss;
+static FILE *reads_log;
+static long reads_shift_at, reads_shift;
+static uint8_t *sync_data;
+static long sync_n, sync_len, reads_synced;
+#define SYNC_HEAD (2 + sync_len * 2)   /* the count of addresses, the addresses */
+#define SYNC_AT(j) (sync_data + SYNC_HEAD + (j) * (4 + sync_len))
+#define SYNC_READ(j) (long)(SYNC_AT(j)[0] | SYNC_AT(j)[1] << 8 | SYNC_AT(j)[2] << 16 | (long)SYNC_AT(j)[3] << 24)
+#define READ_PORT(k) (reads_data[(k) * 7] | reads_data[(k) * 7 + 1] << 8)
+#define READ_EXTRA(k) (reads_data[(k) * 7 + 6] >> 7)
 static SDL_AudioStream *aout;
 static int aout_max = (NBUF - 1) * SAMPLES;   /* samples queued at most before the game waits (open_audio) */
 static int64_t ev_t[MAXEV];     /* beeper edges: T-state, new level */
@@ -363,6 +384,57 @@ static double voice_sample(Voice *v, int64_t now) {   /* now in T-states */
 /* ---- ports ---- */
 uint8_t io_in(uint16_t port) {
     uint8_t v = 0x1F;
+    if (rzx_on) {
+        if (rzx_in < rzx_in_end) return rzx_data[rzx_in++];
+        fprintf(stderr, "rzx: frame %u reads more ports than the recording: out of step with it\n", rzx_frame);
+        exit(1);
+    }
+    if (reads_data && !(port & 1)) {   /* rzx_keys.py's reads in order: the next one for this half-row */
+        if (reads_log && port == 0xFEFE) {   /* --reads-log FILE: at each scan's start, where in the reads and the 48 bytes
+                                                at $A2C0 (Head over Heels' two characters: compared with rzxplay's) */
+            uint32_t k = (uint32_t)reads_pos;
+            fwrite(&k, 4, 1, reads_log); fwrite(mem + 0xA2C0, 1, 48, reads_log);
+        }
+        if (sync_data && port == 0xFEFE) {   /* --reads-sync: the recorded scan nearest here whose state is ours */
+            long best = -1;
+            static long sync_j;   /* where the last search began: the reads go on forward */
+            while (sync_j > 0 && SYNC_READ(sync_j) >= reads_pos - 60) sync_j--;
+            while (sync_j < sync_n && SYNC_READ(sync_j) < reads_pos - 60) sync_j++;
+            for (long j = sync_j; j < sync_n; j++) {
+                const uint8_t *e = sync_data + SYNC_HEAD + j * (4 + sync_len) + 4;
+                long k = SYNC_READ(j);
+                if (k > reads_pos + 60) break;
+                int same = 1;
+                for (long b = 0; b < sync_len && same; b++) same = e[b] == mem[sync_data[2 + b * 2] | sync_data[3 + b * 2] << 8];
+                if (same && (best < 0 || labs(k - reads_pos) < labs(best - reads_pos))) best = k;
+            }
+            /* forward only: going back re-reads scans from before a key went down, a release that never was (Head
+               over Heels' swap key, O, held over the game's start, toggled twice) */
+            if (best > reads_pos) { reads_pos = best; reads_synced++; }
+        }
+        if (reads_shift && port == 0xFEFE && reads_pos >= reads_shift_at) {   /* --reads-at K D: once (the two machines' */
+            reads_pos += reads_shift;                                          /* games start a scan apart) */
+            reads_shift = 0;
+        }
+        if (reads_pos < reads_n && READ_PORT(reads_pos) == port) return reads_data[reads_pos++ * 7 + 2];
+        /* Head over Heels' $BFFE after a scan is not there each time on either machine (on the 128K's longer, music-laden
+           frames it moves): one we read that the recording has not is "no key", one it has that we do not read is passed */
+        if (port == 0xBFFE) return 0xBF;
+        if (reads_pos + 1 < reads_n && READ_PORT(reads_pos) == 0xBFFE && READ_PORT(reads_pos + 1) == port) {
+            reads_pos += 2;
+            return reads_data[(reads_pos - 1) * 7 + 2];
+        }
+        for (long k = reads_pos + 1; k < reads_n && k < reads_pos + 16; k++)   /* out of step: on to the next one */
+            if (READ_PORT(k) == port) {
+                if (reads_miss++ < 30) fprintf(stderr, "reads: %ld skipped at frame %u for port %04x\n", k - reads_pos, frame_no, port);
+                reads_pos = k + 1;
+                return reads_data[k * 7 + 2];
+            }
+        if (reads_pos < reads_n) {
+            if (reads_miss++ < 30) fprintf(stderr, "reads: none for port %04x at frame %u (read %ld)\n", port, frame_no, reads_pos);
+            return 0xFF;
+        }
+    }
     if ((uint8_t)port == 0x1F && game_joystick == 0) return kempston;   /* 000FUDLR */
     if (port & 1) return 0xFF;
     for (int r = 0; r < 8; r++)
@@ -571,8 +643,9 @@ void screen_write(uint16_t a, uint8_t v) {
         uint8_t at = tint_on[s] ? (uint8_t)((v & 0xF8) | (tint_old[s] & 7)) : v;
         colour_cell(a - 0x5800, at);
         cell_bg[a - 0x5800] = at; cell_bg_on[a - 0x5800] = 1;   /* for the next blit of its pixels */
-    } else if (clash_mode == 3) {
-        return;   /* ignore: replaced by the per-pixel colours */
+    } else if (clash_mode == 3) {   /* ignore: the ink replaced by the per-pixel colours; the paper is the cell's still
+                                       (Lunar Jetman's $8767 puts a cell's black paper back after another painted it red) */
+        cell_paper[a - 0x5800] = (v >> 3) & 15;
     } else if (clash_mode == 8) {   /* scroll: the attributes copied too, the cell's paper with them */
         if (clash_src >= 0x5800 && clash_src < 0x5B00) cell_paper[a - 0x5800] = cell_paper[clash_src - 0x5800];
     } else if (clash_mode == 1) {
@@ -1711,6 +1784,7 @@ void frame_end(void) {
                     printf("R %04x %u %u %u %u\n", i, report[i][0], report[i][1], report[i][2], report[i][3]);
             for (int i = 0; watch && i < 65536; i++)
                 if (watch[i][0]) printf("W %04x %u %u\n", i, watch[i][0], watch[i][1]);
+            if (reads_data) printf("reads: %ld of %ld given, %ld missed, %ld synced\n", reads_pos, reads_n, reads_miss, reads_synced);
             FILE *f = dump_path ? fopen(dump_path, "wb") : NULL;   /* --dump: the 64K at the last frame */
             if (f) { fwrite(mem, 1, sizeof mem, f); fclose(f); }
             fflush(stdout);
@@ -1742,11 +1816,112 @@ static void wait_key(void) {
     }
 }
 
+/* --state FILE (test runs): the game from a moment of a recording, not from its start (private/scripts/rzx_state.py:
+   64K of memory, then AF BC DE HL AF' BC' DE' HL' IX IY SP PC, I R IM IFF border, the T-state in the frame), to see the
+   colour fix and the pictures where a whole game went, which random keys never reach */
+static const char *state_path, *rzx_path;
+static void set_state(const uint8_t *s) {   /* 64K of memory, then the registers */
+    const uint8_t *h = s + 65536;
+    memcpy(mem + 0x4000, s + 0x4000, 0xC000);   /* the RAM: a snapshot's ROM may be left out (zeros) */
+    Pair *p[] = {&af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy};
+    for (int k = 0; k < 10; k++) p[k]->w = (uint16_t)(h[2 * k] | h[2 * k + 1] << 8);
+    sp = (uint16_t)(h[20] | h[21] << 8);
+    pc = (uint16_t)(h[22] | h[23] << 8);
+    rI = h[24]; Rc = h[25] & 0x7F; R7 = h[25] & 0x80; IM = h[26]; IFF = h[27]; border = h[28] & 7;
+    T = h[29] | h[30] << 8 | (uint32_t)h[31] << 16 | (uint64_t)h[32] << 24;
+}
+static uint8_t *read_file(const char *path, long *len) {
+    FILE *f = fopen(path, "rb");
+    uint8_t *b = NULL;
+    if (f && !fseek(f, 0, SEEK_END) && (*len = ftell(f)) > 0 && !fseek(f, 0, SEEK_SET) && (b = malloc((size_t)*len)) != NULL
+        && fread(b, 1, (size_t)*len, f) != (size_t)*len) { free(b); b = NULL; }
+    if (f) fclose(f);
+    return b;
+}
+static void load_state(const char *path) {
+    long len = 0;
+    uint8_t *b = read_file(path, &len);
+    if (!b || len < 65536 + 33) { fprintf(stderr, "--state %s: not a state file\n", path); exit(1); }
+    set_state(b);
+    free(b);
+}
+
+/* --rzx FILE (test runs): a recording replayed in the recompiled game (private/scripts/rzx_replay.py: a state as --state's,
+   then the frames: R fetches, port readings). As SkoolKit's rzxplay: a frame runs until R has counted its fetches; then,
+   interrupts on, the interrupt (from a HALT, past it); each IN reads the recording's next value. A frame that reads more
+   or fewer values than recorded means the game went another way: the run stops and says so */
+static void rzx_frame_end(void) {
+    next_int = T + FRAME_T;   /* audio_mix: the frame that ended is the last FRAME_T T-states */
+    frame_end();
+    next_int = 0;             /* irq() after every instruction: rzx_irq counts */
+}
+static int rzx_next(void) {   /* the next frame with fetches (an empty one just ends): its count, -1 at the end */
+    while (rzx_pos + 4 <= rzx_len) {
+        const uint8_t *f = rzx_data + rzx_pos;
+        int fc = f[0] | f[1] << 8, n = f[2] | f[3] << 8;
+        rzx_in = rzx_pos + 4; rzx_in_end = rzx_in + n; rzx_pos = rzx_in_end; rzx_frame++;
+        if (fc) return fc;
+        rzx_frame_end();
+    }
+    return -1;
+}
+static void load_rzx(const char *path) {
+    rzx_data = read_file(path, &rzx_len);
+    if (!rzx_data || rzx_len < 65536 + 33) { fprintf(stderr, "--rzx %s: not a replay file\n", path); exit(1); }
+    set_state(rzx_data);
+    rzx_pos = 65536 + 33;
+    rzx_on = 1;
+    int fc = rzx_next();
+    if (fc < 0) { fprintf(stderr, "--rzx %s: no frames\n", path); exit(1); }
+    rzx_end = Rc + (uint32_t)fc;
+}
+int rzx_irq(uint16_t ret) {
+    if ((int32_t)(Rc - rzx_end) < 0) return 0;   /* the frame's fetches not all done */
+    if (rzx_in < rzx_in_end) {
+        fprintf(stderr, "rzx: frame %u left %ld of its port readings unread: out of step with the recording\n", rzx_frame,
+                rzx_in_end - rzx_in);
+        exit(1);
+    }
+    int taken = 0;
+    if (IFF) {   /* before the frame's end, as rzxplay's state when it stops (--dump then matches rzx_state.py's) */
+        push(ret); Rc++; IFF = 0; taken = 1;
+        if (IM == 2) { pc = rd16((uint16_t)(rI << 8 | 0xFF)); T += 19; } else { pc = 0x38; T += 13; }
+    }
+    rzx_frame_end();
+    int fc = rzx_next();
+    if (fc < 0) {   /* the recording is over: the run ends here, its sound and pictures written */
+        printf("rzx: the recording ends at frame %u\n", frame_no);
+        test_frames = frame_no + 1;
+        rzx_frame_end();
+    }
+    rzx_end = Rc + (uint32_t)fc;
+    return taken;
+}
+
 int main(int argc, char **argv) {
     int check_shaders = 0, border_arg = -1, given = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8 */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
+        else if (!strcmp(argv[i], "--state") && i + 1 < argc) state_path = argv[++i];
+        else if (!strcmp(argv[i], "--rzx") && i + 1 < argc) rzx_path = argv[++i];
+        else if (!strcmp(argv[i], "--reads-log") && i + 1 < argc) reads_log = fopen(argv[++i], "wb");
+        else if (!strcmp(argv[i], "--reads-sync") && i + 1 < argc) {
+            long len = 0;
+            sync_data = read_file(argv[++i], &len);
+            if (sync_data && len >= 2) {
+                sync_len = sync_data[0] | sync_data[1] << 8;
+                sync_n = (len - SYNC_HEAD) / (4 + sync_len);
+            }
+        }
+        else if (!strcmp(argv[i], "--reads-at") && i + 2 < argc) {
+            reads_shift_at = atol(argv[++i]);
+            reads_shift = atol(argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--reads") && i + 1 < argc) {
+            reads_data = read_file(argv[++i], &reads_n);
+            reads_n = reads_data ? reads_n / 7 : 0;
+        }
         else if (!strcmp(argv[i], "--check-shaders")) check_shaders = 1;
         else if (!strcmp(argv[i], "--dump") && i + 1 < argc) dump_path = argv[++i];
         else if (!strcmp(argv[i], "--report")) report = calloc(65536, sizeof *report);
@@ -1800,6 +1975,8 @@ int main(int argc, char **argv) {
     }
     memset(keyrow, 0x1F, 8);
     game_init();
+    if (test_frames && state_path) load_state(state_path);
+    if (test_frames && rzx_path) load_rzx(rzx_path);
     hs_on = game_hiscore[0][1] && (!test_frames || hs_test);
     if (hs_on) {
         atexit(hiscore_flush);
@@ -1807,6 +1984,7 @@ int main(int argc, char **argv) {
     }
     next_int = T / FRAME_T * FRAME_T;
     if (T >= next_int + INT_LEN) next_int += FRAME_T;
+    if (rzx_on) next_int = 0;   /* a replay's frames end by R count (rzx_irq) */
     if (!test_frames || shot_frame || shot_every)
         for (int c = 0; c < 768; c++) colour_cell(c, mem[0x5800 + c]);   /* clash fix starts from the initial screen */
     if (test_frames && (shot_frame || shot_every)) load_backgrounds();   /* --bg in shots: at the Spectrum's resolution */
