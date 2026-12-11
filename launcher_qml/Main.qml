@@ -189,6 +189,8 @@ Window {
                 sel = Math.max(0, Math.min(last, sel + step))
         } else if (what === "lb" || what === "rb") {
             filterSel = (filterSel + (what === "rb" ? 1 : 2)) % 3
+        } else if (what === "x" && game && game.ready && game.contSlot) {
+            backend.cont(game.name)
         } else if (what === "a" && game) {
             if (game.ready)
                 backend.play(game.name)
@@ -360,6 +362,7 @@ Window {
             keys[Qt.Key_Left] = "left"; keys[Qt.Key_Right] = "right"; keys[Qt.Key_Up] = "up"; keys[Qt.Key_Down] = "down"
             keys[Qt.Key_Return] = "a"; keys[Qt.Key_Enter] = "a"; keys[Qt.Key_PageUp] = "lb"; keys[Qt.Key_PageDown] = "rb"
             keys[Qt.Key_Escape] = "esc"; keys[Qt.Key_Backspace] = "b"; keys[Qt.Key_O] = "y"
+            keys[Qt.Key_C] = "x"
             win.keys = true
             if (e.key === Qt.Key_F11 || (e.key === Qt.Key_Return && (e.modifiers & Qt.AltModifier)))
                 win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
@@ -661,12 +664,24 @@ Window {
         // the buttons along the bottom
         Rectangle { x: -2000; y: 1008; width: 6000; height: 1; color: line }
         Row {
+            id: buttons
             x: 96; y: 1044 - 20
-            spacing: 56
+            // 56 apart, closer when they would reach the stripes (x 1664): Continue and the keyboard's longer key names
+            spacing: Math.max(12, Math.min(56, (1640 - 96 - itemsWidth()) / Math.max(1, hintRep.count - 1)))
+            function itemsWidth() {
+                var w = 0
+                for (var i = 0; i < hintRep.count; i++)
+                    if (hintRep.itemAt(i))
+                        w += hintRep.itemAt(i).width
+                return w
+            }
             Repeater {   // [the press, what it does]: drawn as the controller's button or the keyboard's key
+                id: hintRep
                 model: backend.wait !== "" ? (backend.waitNote !== "" ? [["a", "OK"]] : [])
                        : win.mode === "shelf"
                        ? (!game || game.busy ? [] : [["a", game.ready ? "Play" : "Choose your copy"]])
+                         .concat(game && game.ready && !game.busy && game.contSlot   // a save state: Continue, its slot and time under it
+                                 ? [["x", "Continue", "slot " + game.contSlot + ", " + game.contWhen]] : [])
                          .concat(game ? [["y", "Options"]] : []).concat([["rb", "Filter"], ["move", "Change"], ["start", "Menu"]])
                        : win.mode === "browse" ? [["a", "Open or choose"], ["b", "Up"], ["move", "Move"]]
                        : win.mode === "text" ? [["b", "Back"], ["move", "Scroll"]]
@@ -675,10 +690,10 @@ Window {
                     id: hintItem
                     required property var modelData
                     readonly property string what: modelData[0]
-                    readonly property var disc: ({"a": "5cb85c", "b": "d9534f", "y": "e8b23a"})
-                    readonly property string padName: ({"a": "A", "b": "B", "y": "Y", "rb": "LB RB", "start": "START",
+                    readonly property var disc: ({"a": "5cb85c", "b": "d9534f", "x": "3b7dd8", "y": "e8b23a"})
+                    readonly property string padName: ({"a": "A", "b": "B", "x": "X", "y": "Y", "rb": "LB RB", "start": "START",
                                                         "move": "Up Down", "change": "Left Right"})[what]
-                    readonly property string keyName: ({"a": "Enter", "b": "Esc", "y": "O", "rb": "PgUp PgDn", "start": "Esc",
+                    readonly property string keyName: ({"a": "Enter", "b": "Esc", "x": "C", "y": "O", "rb": "PgUp PgDn", "start": "Esc",
                                                         "move": "Up Down", "change": "Left Right"})[what]
                     width: hintRow.width; height: 40
                     Row {
@@ -706,8 +721,12 @@ Window {
                             ZxText { id: keyText; anchors.centerIn: parent; text: hintItem.keyName; px: 2 }
                         }
                         Item {
-                            width: hint.width; height: 40
+                            width: Math.max(hint.width, sub.width); height: 40
                             ZxText { id: hint; anchors.verticalCenter: parent.verticalCenter; text: hintItem.modelData[1]; px: 2.5 }
+                            ZxText {   // a line under it (Continue's slot and time)
+                                id: sub; y: 36
+                                text: hintItem.modelData.length > 2 ? hintItem.modelData[2] : ""; px: 2; color: dim
+                            }
                         }
                     }
                     MouseArea {   // a click does it (move and change: none)

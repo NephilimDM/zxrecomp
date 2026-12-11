@@ -15,6 +15,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
 - Controllers through SDL 3, with rumble when you lose a life or take a blow (in 30 games)
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
+- Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
 ## Supported games
 

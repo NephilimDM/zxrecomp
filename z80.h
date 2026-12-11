@@ -93,6 +93,8 @@ void screen_write(uint16_t a, uint8_t v);    /* before every write to $4000-$5AF
 extern int rzx_on;   /* --rzx (test runs): a recording replayed; next_int stays 0, its frames end by R count (rzx_irq) */
 #define INT_LEN (rzx_on ? 0 : 32)   /* T-states the interrupt line stays active (none in a replay) */
 int rzx_irq(uint16_t ret);
+extern int state_req;   /* save states: 1 save, 2 load, done at the frame's end in irq (state_do, spectrum.c) */
+int state_do(uint16_t ret);
 extern uint32_t rzx_end;   /* LD R,A (Mikie): a replay's frame still ends after its fetches, as rzxplay counts them */
 
 #define rA af.b.h
@@ -175,7 +177,7 @@ static inline uint16_t pop(void) { uint16_t v = rd16(sp); sp += 2; return v; }
 /* ---- interrupts: same acceptance rule as Simulator.run(interrupts=True) ---- */
 static inline int irq(uint16_t ret) {      /* called when T >= next_int; 1 = jump to pc */
     if (rzx_on) return rzx_irq(ret);
-    if (T >= next_int + INT_LEN) { next_int += FRAME_T; frame_end(); return 0; }
+    if (T >= next_int + INT_LEN) { next_int += FRAME_T; frame_end(); return state_req ? state_do(ret) : 0; }
     if (!IFF) return 0;
     push(ret); Rc++; IFF = 0;
     if (IM == 2) { pc = rd16((uint16_t)(rI << 8 | 0xFF)); T += 19; } else { pc = 0x38; T += 13; }

@@ -307,7 +307,10 @@ class Backend(QObject):
         text, kind = self.app.status(g)
         v = f'?{self.pic_version.get(g["name"], 0)}'   # a new one when its pictures change (QML keeps them by address)
         title_pic = not about.get('plain_title') and self.cover(g, 1) is not None
+        saved = self.app.states(g)   # Continue (X, beside Play): from the slot saved last, its slot and time under it
+        slot, when, _ = max(saved, key=lambda s: s[1]) if saved else (0, 0, None)
         return {'name': g['name'], 'title': g['title'], 'ready': self.app.ready(g), 'busy': g['name'] in self.app.busy,
+                'contSlot': slot, 'contWhen': time.strftime('%d %b', time.localtime(when)) if slot else '',   # short: the bar's room
                 'who': ', '.join(str(v) for v in (about.get('publisher'), about.get('year')) if v),
                 'status': text, 'statusColour': STATUS_COLOURS.get(kind, draw.DIM),
                 'blurb': about.get('blurb', ''), 'facts': self.facts(g),
@@ -469,7 +472,7 @@ class Backend(QObject):
             rows += [('About ZX Recomp', None, lambda step: self.open('text:about:')),
                      ('Exit to the desktop', None, lambda step: QCoreApplication.quit())]
         self._rows = rows
-        return [{'name': n, 'value': v} for n, v, _ in rows]   # value None: an action, A only
+        return [{'name': r[0], 'value': r[1]} for r in rows]   # value None: an action, A only
 
     def open(self, what):   # an action that opens another panel in QML: change() hands it on
         self._open = what
@@ -712,13 +715,19 @@ class Backend(QObject):
         return self.playing_title
 
     @Slot(str)
-    def play(self, name):
+    def play(self, name, slot=0):   # slot: a save state's, the game goes on from it
         g = self.by_name[name]
         if not self.app.ready(g) or self.proc is not None:
             return
         self.videoStop()
-        self.proc, self.playing_title = self.app.play(g), g['title']
+        self.proc, self.playing_title = self.app.play(g, slot), g['title']
         self.playingChanged.emit()
+
+    @Slot(str)
+    def cont(self, name):   # Continue (X): from the slot saved last (the user: on the main screen, beside Play)
+        saved = self.app.states(self.by_name[name])
+        if saved:
+            self.play(name, max(saved, key=lambda s: s[1])[0])
 
     # ---- the controller, read here; its presses go to QML as the keys' ----
     def poll(self):

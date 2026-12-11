@@ -79,7 +79,7 @@ def find(*candidates):
     raise FileNotFoundError(f'{candidates[0]} is missing from the launcher')
 
 
-VERSION = '0.3.1'
+VERSION = '0.4.0'
 WINDOWS = os.name == 'nt'
 # a built game's file name ends in EXE; SDL 3 and librashader, one copy for all the games in the games folder (Linux:
 # the games' executables and the launcher's own copies look for these names)

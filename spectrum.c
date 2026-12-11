@@ -952,7 +952,8 @@ static int help_text(int gap) {   /* gap 1: a blank row between sections; return
     row += gap;
     help_line(&row, "PC", head);
     help_line(&row, "Shift: CAPS SHIFT  left Ctrl: SYMBOL SHIFT", text);
-    sprintf(pc, "Esc menu  F1 keys  F2, Shift+F2 shader  F5 reload shaders  %s%sF6 border  %sF11 or Alt+Enter full screen  Pause",
+    sprintf(pc, "Esc menu  F1 keys  F2, Shift+F2 shader  F5 reload shaders  %s%sF6 border  %sF8 save state  F9 load state  "
+                "F11 or Alt+Enter full screen  Pause",
             game_clash ? "F3 colour fix  " : "", game_backgrounds ? "F4 background  " : "",
             game_audio ? "F7 sound: beeper or synth  " : "");
     help_line(&row, pc, text);
@@ -971,9 +972,9 @@ static void draw_help(void) {
 /* three pages: the menu; the cheats ([[cheat]]), which its Cheats item opens; the shaders, which Enter on its Shader
  * item or Shift+F2 opens (the user: as the menu, not a Windows window) */
 #define MAX_SHADE 64   /* shaders listed (F2 goes through any number) */
-enum { M_RESUME, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
+enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
        M_CHEAT, M_SHADE = M_CHEAT + 8, M_ITEMS = M_SHADE + MAX_SHADE };
-static const char *const menu_names[M_ITEMS] = { "Back to the game", "Shader", "Colour fix", "Background", "Music",
+static const char *const menu_names[M_ITEMS] = { "Back to the game", "Save state", "Load state", "Shader", "Colour fix", "Background", "Music",
                                                  "Rumble", "Border", "Full screen", "Bezel (full screen)",
                                                  "Keys and controller", "Cheats", "Quit", "Back to the menu" };
 /* the bezel (--bezel: the launcher's Bezel option, user 2026-12-06): the menu switches it while a game has one, and
@@ -991,6 +992,16 @@ void rumble(int kind) {
     if (test_frames) fprintf(stderr, "rumble %u %d\n", frame_no, kind);
     else if (rumble_on && pad) SDL_RumbleGamepad(pad, power[kind][0], power[kind][1], ms[kind]);
 }
+/* ---- save states (the user, 2026-12-11): the menu's Save state and Load state (left, right: the slot), F8 and F9; the
+ * launcher starts a game from one (--load-state N). Slot N is "<exe name>.stateN" next to the exe, with .stateN.bmp, its
+ * picture for the launcher: the registers, the RAM and the runtime's own (the colour fix's, the background's phase);
+ * saved and loaded at a frame's end, in irq, where the code knows the address it goes on from */
+#define STATE_SLOTS 4
+static int state_slot = 1, state_plain;   /* plain: render without the menu and the toast (the slot's picture) */
+int state_req;
+static char toast[40];   /* a line over the game for a while: what a save or load did */
+static unsigned toast_until;
+static void toast_show(const char *s) { snprintf(toast, sizeof toast, "%s", s); toast_until = frame_no + 125; }
 static int menu_page;     /* 0 the menu, 1 the cheats, 2 the shaders */
 static int shade_orig, shade_key;   /* the shaders' page: the one in use when it opened; opened by Shift+F2 (back: the game) */
 static int cheat_on[8];   /* [[cheat]]: switched in the menu, off at start; on, its pokes are written every frame */
@@ -1079,6 +1090,8 @@ static int menu_has(int i) {   /* the items this game has, on the page shown */
 }
 static int full_screen(void) { return wnd && (SDL_GetWindowFlags(wnd) & SDL_WINDOW_FULLSCREEN); }
 static const char *menu_value(int i) {
+    static char slot[12];
+    if (i == M_SAVE || i == M_LOAD) { snprintf(slot, sizeof slot, "slot %d", state_slot); return slot; }
     return i == M_SHADER ? video_shader() : i == M_CLASH ? (clash_on ? "fixed" : "original")
          : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? instr_names[instrument] : i == M_RUMBLE ? (rumble_on ? "on" : "off")
          : i == M_BORDER ? border_name() : i == M_FULL ? (full_screen() ? "on" : "off") : i == M_BEZEL ? (bezel_on ? "on" : "off")
@@ -1206,7 +1219,13 @@ static void render(void) {
         }
     }
     place_background();
+    if (state_plain) return;
     if (help_on || menu_on) { bg_view.img = NULL; if (help_on) draw_help(); else draw_menu(); }
+    else if (frame_no < toast_until) {   /* a dark band across the top, the line in the middle */
+        int len = (int)strlen(toast);
+        for (int i = 0; i < SW * 12; i++) pix[i] = 0xFF000000 | (pix[i] >> 2 & 0x3F3F3F);
+        text_at((SW - len * 8) / 2, 2, toast, len, palette[15]);
+    }
 }
 /* ---- the bezel (--bezel FILE: the launcher's Bezel option, a Bezel Project frame made a QOI): round the picture at
  * full screen only (a window keeps the picture's own shape); video.c puts the picture in its window ---- */
@@ -1331,6 +1350,10 @@ static void menu_move(int step) { do menu_sel = (menu_sel + step + M_ITEMS) % M_
 static void menu_act(int dir) {   /* -1 left, 1 right, 0 Enter or A */
     switch (menu_sel) {
     case M_RESUME: if (!dir) menu_close(); break;
+    case M_SAVE: case M_LOAD:   /* left and right: the slot (the same for both); Enter: done at once, back to the game */
+        if (dir) state_slot = (state_slot - 1 + dir + STATE_SLOTS) % STATE_SLOTS + 1;
+        else { state_req = menu_sel == M_SAVE ? 1 : 2; menu_close(); }
+        break;
     case M_SHADER: if (!dir) shade_open(0); else { video_select(dir); set_title(); } break;
     case M_CLASH: toggle_clash(); break;
     case M_BG: toggle_bg(); break;
@@ -1430,6 +1453,7 @@ static void on_event(const SDL_Event *e) {
     if (first && k == SDLK_F4 && game_backgrounds) { toggle_bg(); return; }
     if (first && k == SDLK_F7 && game_audio) { toggle_music(); return; }
     if (first && k == SDLK_F6) { next_border(1); return; }
+    if (first && (k == SDLK_F8 || k == SDLK_F9)) { state_req = k == SDLK_F8 ? 1 : 2; return; }   /* save, load: the menu's slot */
     if (first && k == SDLK_PAUSE) { paused = !paused; set_title(); return; }
     if (first && k == SDLK_F2 && gl_ok && (e->key.mod & SDL_KMOD_SHIFT)) { shade_open(1); return; }
     if ((k == SDLK_F2 || k == SDLK_F5) && gl_ok) { video_select(k == SDLK_F5 ? 0 : 1); set_title(); }
@@ -1570,7 +1594,7 @@ static uint8_t stick_dirs(int x, int y) {
 }
 static void read_keys(void) {
     XINPUT_GAMEPAD gp;
-    uint8_t joy = 0;
+    uint8_t joy = 0, button_joy = 0;   /* button_joy: buttons [pad] gives a joystick direction (Pentagram's X: down, jump) */
     int dx = 0, dy = 0;   /* left stick */
     memset(keyrow, 0x1F, 8);
     kempston = 0;
@@ -1616,10 +1640,12 @@ static void read_keys(void) {
         for (int i = 0; i < 8; i++)
             if (i < 6 ? (g->wButtons & pad_buttons[i]) != 0 : pulse[i - 6] && pulse[i - 6]--) {
                 if (game_pad_keys[i] == -1) joy |= J_FIRE;
+                else if (game_pad_keys[i] <= -3) button_joy |= 1 << (-3 - game_pad_keys[i]);   /* left right down up */
                 else if (game_pad_keys[i] >= 0) press(game_pad_keys[i]);
             }
     }
     if (game_pad_fourway) joy = one_axis(joy, dx, dy);
+    joy |= button_joy;   /* after fourway: the stick's up and X's down together, as forward and jump on the keys */
     if (game_joystick == 0)
         kempston = (uint8_t)(((joy & J_LEFT) << 1) | ((joy & J_RIGHT) >> 1) | (joy & (J_DOWN | J_UP | J_FIRE)));
     else
@@ -1747,6 +1773,90 @@ static void save_bmp(const char *suffix) {
     fwrite(pix, SW * SH * 4, 1, f);
     fclose(f);
 }
+/* a save state's file: "ZXST", version, the game's identity (its initial memory and code map: a slot written by another
+ * game or release is refused), the size of what follows; the registers; then each block of state_blocks as it is in
+ * memory. A new file renamed over the old one, never half written. */
+static uint8_t *read_file(const char *path, long *len);
+static unsigned save_at;   /* --save-at F (test runs): a state saved at frame F's end, in the slot (--load-state's, else 1) */
+typedef struct { void *p; size_t n; } StateBlock;
+static const StateBlock state_blocks[] = {
+    { mem + 0x4000, 0xC000 }, { &border, sizeof border }, { &audio_muting, sizeof audio_muting }, { &bg_phase, sizeof bg_phase },
+    { px, sizeof px }, { px_id, sizeof px_id }, { px_base, sizeof px_base }, { px_cov, sizeof px_cov }, { px_batch, sizeof px_batch },
+    { &batch, sizeof batch }, { &colour_batch, sizeof colour_batch }, { &in_colour, sizeof in_colour }, { cell_paper, sizeof cell_paper },
+    { id_ink, sizeof id_ink }, { spr_work, sizeof spr_work }, { spr_shown, sizeof spr_shown }, { tint_old, sizeof tint_old },
+    { tint_new, sizeof tint_new }, { tint_on, sizeof tint_on }, { cell_bg, sizeof cell_bg }, { cell_bg_on, sizeof cell_bg_on },
+    { cell_under, sizeof cell_under },
+};
+#define STATE_BLOCKS (sizeof state_blocks / sizeof state_blocks[0])
+typedef struct { char magic[4]; uint32_t version, game, size; uint16_t w[12]; uint8_t b[4]; uint32_t rc; uint64_t t, next; } StateHead;
+static uint32_t state_game(void) { return crc32(mem_init, sizeof mem_init) ^ crc32(codemap, sizeof codemap) * 3; }
+static uint32_t state_size(void) { uint32_t n = 0; for (size_t i = 0; i < STATE_BLOCKS; i++) n += (uint32_t)state_blocks[i].n; return n; }
+static void slot_path(int slot, const char *ext, char path[MAX_PATH]) {   /* "Alien 8.state1", ".state1.bmp" */
+    char e[24];
+    snprintf(e, sizeof e, ".state%d%s", slot, ext);
+    video_own_file(e, NULL, path);
+}
+static int state_save(int slot, uint16_t ret) {
+    char path[MAX_PATH], tmp[MAX_PATH];
+    StateHead h = { { 'Z', 'X', 'S', 'T' }, 1, state_game(), state_size(),
+                    { af.w, bc.w, de.w, hl.w, af2.w, bc2.w, de2.w, hl2.w, ix.w, iy.w, sp, ret }, { rI, R7, IFF, IM }, Rc, T, next_int };
+    FILE *f;
+    int ok;
+    slot_path(slot, "", path);
+    snprintf(tmp, MAX_PATH, "%.*s.tmp", MAX_PATH - 5, path);
+    if ((f = fopen(tmp, "wb")) == NULL) return 0;
+    ok = fwrite(&h, sizeof h, 1, f) == 1;
+    for (size_t i = 0; i < STATE_BLOCKS && ok; i++) ok = fwrite(state_blocks[i].p, 1, state_blocks[i].n, f) == state_blocks[i].n;
+    if (fclose(f) != 0 || !ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { remove(tmp); return 0; }
+    state_plain = 1; render(); state_plain = 0;   /* the slot's picture: the game, no menu or toast (it is drawn again next frame) */
+    slot_path(slot, ".bmp", path);
+    if ((f = fopen(path, "wb")) != NULL) {
+        BITMAPFILEHEADER fh = { 0x4D42, 0, 0, 0, sizeof fh + sizeof(BITMAPINFOHEADER) };
+        BITMAPINFOHEADER ih = { sizeof ih, SW, -SH, 1, 32, BI_RGB };
+        fh.bfSize = fh.bfOffBits + SW * SH * 4;
+        fwrite(&fh, sizeof fh, 1, f); fwrite(&ih, sizeof ih, 1, f); fwrite(pix, SW * SH * 4, 1, f);
+        fclose(f);
+    }
+    return 1;
+}
+/* 1 loaded (pc where it goes on), 0 no such slot, -1 not this game's or this build's (nothing changed) */
+static int state_load(int slot) {
+    char path[MAX_PATH];
+    StateHead h;
+    long len = 0;
+    uint8_t *d;
+    slot_path(slot, "", path);
+    if ((d = read_file(path, &len)) == NULL) return 0;
+    memcpy(&h, d, len >= (long)sizeof h ? sizeof h : 0);
+    if (len != (long)(sizeof h + state_size()) || memcmp(h.magic, "ZXST", 4) || h.version != 1 || h.game != state_game()
+        || h.size != state_size()) { free(d); return -1; }
+    const uint8_t *q = d + sizeof h;
+    for (size_t i = 0; i < STATE_BLOCKS; i++) { memcpy(state_blocks[i].p, q, state_blocks[i].n); q += state_blocks[i].n; }
+    free(d);
+    Pair *r[] = { &af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy };
+    for (int i = 0; i < 10; i++) r[i]->w = h.w[i];
+    sp = h.w[10]; pc = h.w[11];
+    rI = h.b[0]; R7 = h.b[1]; IFF = h.b[2]; IM = h.b[3];
+    Rc = h.rc; T = h.t; next_int = h.next;
+    nev = 0; nnotes = 0;   /* the sound of before: gone (a note or two) */
+    memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
+    bg_last = -1;   /* the background goes where the state's is at once, no glide */
+    return 1;
+}
+int state_do(uint16_t ret) {   /* irq, at a frame's end: 1 goes on at pc (a state loaded) */
+    char s[40];
+    int req = state_req, r;
+    state_req = 0;
+    if (req == 1) {
+        snprintf(s, sizeof s, state_save(state_slot, ret) ? "State saved in slot %d" : "Slot %d could not be saved", state_slot);
+        toast_show(s);
+        return 0;
+    }
+    r = state_load(state_slot);
+    snprintf(s, sizeof s, r > 0 ? "Slot %d loaded" : r ? "Slot %d: another build's" : "Slot %d is empty", state_slot);
+    toast_show(s);
+    return r > 0;
+}
 static FILE *wav_out;   /* --wav FILE (test runs): the sound of every frame, beeper and instrument */
 static uint32_t wav_bytes;
 static void wav_header(void) {
@@ -1775,6 +1885,7 @@ void frame_end(void) {
         clash_on = 1; render(); save_bmp(fix);
         clash_on = on;
     }
+    if (test_frames && save_at && frame_no == save_at) state_req = 1;
     if (test_frames) {
         printf("%u %08x %04x %04x %04x %04x %04x %04x %04x %llu\n", frame_no, crc32(mem + 0x4000, 0xC000),
                rAF, rBC, rDE, rHL, rIX, rIY, rSP, (unsigned long long)T);
@@ -1899,12 +2010,14 @@ int rzx_irq(uint16_t ret) {
 }
 
 int main(int argc, char **argv) {
-    int check_shaders = 0, border_arg = -1, given = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8 */
+    int check_shaders = 0, border_arg = -1, given = 0, load_slot = 0, loaded = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8 */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) state_path = argv[++i];
         else if (!strcmp(argv[i], "--rzx") && i + 1 < argc) rzx_path = argv[++i];
+        else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_slot = atoi(argv[++i]);   /* the launcher: go on from it */
+        else if (!strcmp(argv[i], "--save-at") && i + 1 < argc) save_at = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--reads-log") && i + 1 < argc) reads_log = fopen(argv[++i], "wb");
         else if (!strcmp(argv[i], "--reads-sync") && i + 1 < argc) {
             long len = 0;
@@ -1977,15 +2090,24 @@ int main(int argc, char **argv) {
     game_init();
     if (test_frames && state_path) load_state(state_path);
     if (test_frames && rzx_path) load_rzx(rzx_path);
+    if (load_slot >= 1 && load_slot <= STATE_SLOTS) {   /* the launcher's "go on from": the game starts where it was saved */
+        char t[40];
+        state_slot = load_slot;
+        loaded = state_load(load_slot) > 0;
+        snprintf(t, sizeof t, loaded ? "Slot %d loaded" : "Slot %d could not be loaded", load_slot);
+        toast_show(t);
+    }
     hs_on = game_hiscore[0][1] && (!test_frames || hs_test);
     if (hs_on) {
         atexit(hiscore_flush);
         if (!game_hiscore_hook) hiscore_restore();   /* else at restore_at, after the game's own clear */
     }
-    next_int = T / FRAME_T * FRAME_T;
-    if (T >= next_int + INT_LEN) next_int += FRAME_T;
+    if (!loaded) {   /* a state has its own */
+        next_int = T / FRAME_T * FRAME_T;
+        if (T >= next_int + INT_LEN) next_int += FRAME_T;
+    }
     if (rzx_on) next_int = 0;   /* a replay's frames end by R count (rzx_irq) */
-    if (!test_frames || shot_frame || shot_every)
+    if ((!test_frames || shot_frame || shot_every) && !loaded)
         for (int c = 0; c < 768; c++) colour_cell(c, mem[0x5800 + c]);   /* clash fix starts from the initial screen */
     if (test_frames && (shot_frame || shot_every)) load_backgrounds();   /* --bg in shots: at the Spectrum's resolution */
     if (border_arg >= 0) border_px = border_arg;   /* shots too */
@@ -2006,7 +2128,7 @@ int main(int argc, char **argv) {
         open_window();
         if (start_full) toggle_fullscreen();
         open_audio();
-        if (game_wait_key) wait_key();
+        if (game_wait_key && !loaded) wait_key();
     }
     z80_run();
     return 0;

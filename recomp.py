@@ -595,7 +595,8 @@ def find_volatile(mem, found, smc):
 
 
 def pad_config(pad):
-    """[pad] in game.toml -> (joystick index, per-button code: -1 fire, -2 nothing, else row*8+bit,
+    """[pad] in game.toml -> (joystick index, per-button code: -1 fire, -2 nothing, -3 - i the joystick direction
+    JOY_DIRS[i] (left, right, down, up: Pentagram's X = "down", its jump), else row*8+bit,
     key per joystick direction for joystick = "keys": row*8+bit, -2 nothing)."""
     def key(name):
         for r, row in enumerate(KEY_ROWS):
@@ -617,7 +618,8 @@ def pad_config(pad):
         if button not in PAD_BUTTONS:
             sys.exit(f'[pad]: unknown button "{button}" (buttons: {" ".join(PAD_BUTTONS)}'
                      f'{"; with joystick = keys also " + " ".join(JOY_DIRS) if keys_joystick else ""})')
-        codes[PAD_BUTTONS.index(button)] = -1 if name == 'fire' else key(name)
+        codes[PAD_BUTTONS.index(button)] = (-1 if name == 'fire' else -3 - JOY_DIRS.index(name) if name in JOY_DIRS[:4]
+                                            else key(name))
     return JOYSTICKS.index(pad.get('joystick', 'kempston')), codes, dirs
 
 
@@ -628,7 +630,8 @@ def pad_help(cfg, joystick, codes, dirs):
     names = ('Kempston', 'Sinclair 1', 'Sinclair 2', 'Cursor')
     key = lambda c: KEY_ROWS[c >> 3].split()[c & 7]
     fire = [PAD_BUTTONS[i].upper() for i, c in enumerate(codes) if c == -1] + ['RT']
-    keys = [f'{PAD_BUTTONS[i].upper()}: {key(c)}' for i, c in enumerate(codes) if c >= 0]
+    keys = [f'{PAD_BUTTONS[i].upper()}: {key(c) if c >= 0 else "stick " + JOY_DIRS[-3 - c]}'
+            for i, c in enumerate(codes) if c >= 0 or c <= -3]
     if JOYSTICKS[joystick] == 'keys':   # the stick presses keys
         stick = ['Stick, D-pad: ' + '  '.join(f'{d} {key(c)}' for d, c in zip(JOY_DIRS[:4], dirs) if c >= 0)]
         fire_line = [f'{" ".join(fire)}: {key(dirs[4])}'] if dirs[4] >= 0 else []

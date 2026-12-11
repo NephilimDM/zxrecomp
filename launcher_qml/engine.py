@@ -350,8 +350,21 @@ class Engine:
         elif self.settings.get('folder'):
             self.scan(quiet=True)
 
+    # ---- save states: the game's menu (Save state, F8) writes "<exe name>.stateN" next to the exe, with its picture
+    # ".stateN.bmp"; the game's options go on from the one saved last (--load-state N) ----
+    STATE_SLOTS = 4
+
+    def states(self, g):   # [(slot, its time (epoch seconds), its picture or None)], the slots saved
+        base = os.path.splitext(self.exe(g))[0]
+        out = []
+        for n in range(1, self.STATE_SLOTS + 1):
+            p = f'{base}.state{n}'
+            if os.path.exists(p):
+                out.append((n, os.path.getmtime(p), p + '.bmp' if os.path.exists(p + '.bmp') else None))
+        return out
+
     # ---- playing ----
-    def play(self, g):
+    def play(self, g, slot=0):
         self.sync_ini(g)
         written = self.gs(g['name']).setdefault('ini', {})
         for key in self.INI_KEYS:   # the game reads these from its ini and writes them back when switched (bezel:
@@ -364,7 +377,8 @@ class Engine:
                 + (['--bg'] if g.get('backgrounds') and self.opt(g, 'bg') else [])
                 + (['--bezel', self.bezel_file(g)] if self.opt(g, 'bezel') and os.path.exists(self.bezel_file(g)) else [])
                 + (['--music', self.opt(g, 'music')] if g.get('audio') else [])
-                + [x for i, n in enumerate(self.cheat_names(g)) if n in self.cheats_on(g) for x in ('--cheat', str(i))])
+                + [x for i, n in enumerate(self.cheat_names(g)) if n in self.cheats_on(g) for x in ('--cheat', str(i))]
+                + (['--load-state', str(slot)] if slot else []))   # a save state: the game goes on from it
         env = None
         if core.FROZEN and not core.WINDOWS:   # Linux: the game with the PC's own libraries, not those the release
             env = {k: v for k, v in os.environ.items() if not k.startswith('LD_LIBRARY_PATH')}   # unpacked (PyInstaller

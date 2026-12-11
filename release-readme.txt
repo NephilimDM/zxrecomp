@@ -30,7 +30,9 @@ How to use
    have a feature (any, colour fix, background, synth music). LB/RB (Page Up/Down) light one,
    up/down change it, and the games follow at once; with the mouse, click a filter, its arrows,
    or turn the wheel over it. Next to the game: its facts, with how long you have played it.
-   A snapshot starts the game where it was taken.
+   A snapshot starts the game where it was taken. A game with a save state shows Continue
+   next to Play, with the slot and the day under it: X (C on the keyboard) starts the game from
+   the slot saved last.
 4. Options. Y (O on the keyboard) opens the game's options: what it starts with (full screen,
    the colour clash fix, the background, the border, the music on a synth, the shader, in the
    games that have them; "Bezel (full screen)": the game inside a television with the box's
@@ -175,6 +177,11 @@ In the games
   shaders, F3 colour clash fix (starts off; the games that have one), F4 background,
   F6 border (Full as on a TV, Mini, None), F7 music, F11 or Alt+Enter full screen, Pause
   to pause
+- Save states: four slots for each game. The menu's Save state and Load state (left and
+  right choose the slot), or F8 to save and F9 to load the slot chosen. In the launcher,
+  Continue (X, or C) starts the game from the slot saved last. They are the files
+  "<game>.state1" to ".state4" next to the game, kept when the game is built again (a slot
+  saved by an older build of the game cannot be loaded: it says so)
 - Controller: right stick left/right = shader, right stick click = colour clash fix
 - Run with --clash to start with the colour clash fix on, --fullscreen in full screen
 
@@ -207,7 +214,7 @@ the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M p
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
 Symbol Shift turn right, row A-L forward, row Q-P jump, 1-0 pick up or drop. F3: Sabreman in white. F7: the tunes on a synth.
 Pentagram: 0 starts; the menu starts on Kempston: stick up or the up arrow walks, left/right
-turn, down jumps, A, right trigger or right Ctrl cast a spell, B or M picks up or drops,
+turn, down or X jumps, A, right trigger or right Ctrl cast a spell, B or M picks up or drops,
 START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N Symbol Shift
 turn right, row A-L forward, Q E T U O jump, W R Y I P cast a spell, 1-0 pick up or drop.
 F3: Sabreman in white. F4: a forest or an old temple behind the rooms. F7: the tunes on a synth.
@@ -322,7 +329,8 @@ Monty on the Run: on the menu up and down move the star, jump picks it: 1 the Fr
 five things), 2 high scores, 3 play; hold the key, the menu looks at the keys between the
 tune's notes. Q W left and right, row Y-P up, row H-Enter down, row Space-B jump; 6 7 8 9 0 too
 (Sinclair joystick). Controller: stick moves, A or right trigger jumps. F3: Monty and the
-creatures in their own colours. F7: the menu's tune on a synth.
+creatures in their own colours. F4: a picture behind each area (the house, the tunnel, the
+sewers, the stars, the tree stump, the road, the harbour, the hall). F7: the menu's tune on a synth.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

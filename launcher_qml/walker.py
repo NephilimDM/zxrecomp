@@ -169,15 +169,17 @@ class Walker:
         tall = ob['h'] - y0
         return max(WALK_LEAP, min(48, math.ceil(over / math.sqrt(1 - tall / top)) if top > tall else 48))
 
+    def hop_at(self, t):   # (steps into the hop at step t, the hop's length)
+        if self.sprite.spec.get('props'):
+            return (t - self.hop if self.hop is not None else 0), self.leap
+        return t % WALK_JUMP - (WALK_JUMP - WALK_HOP), WALK_HOP
+
     def lift(self, t):   # over the line at step t (fractional between steps: drawn smoothly), Spectrum pixels
         spec = self.sprite.spec
         if spec.get('fly'):
             return spec['fly'] + 2 * math.sin(t / 6)
         if spec.get('jump'):
-            up, hop = t % WALK_JUMP - (WALK_JUMP - WALK_HOP), WALK_HOP
-            if spec.get('props'):
-                hop = self.leap
-                up = t - self.hop if self.hop is not None else 0
+            up, hop = self.hop_at(t)
             top = self.top()
             return top * 4 * up * (hop - up) / hop ** 2 if 0 < up < hop else 0
         return 0
@@ -266,7 +268,10 @@ class Walker:
             x, y = self.X(96) + box * k, self.Y(LINE_Y) - (h + lift) * k
             if lift > 0 and sp.spec.get('air'):
                 frame = n   # its pose in the air; with two, the second coming down (Decathlon's hurdle jump)
-                if sp.spec['air'] > 1 and self.lift(self.t + f + 0.05) < lift:
+                if sp.spec.get('spin'):   # the air frames in turn through the hop (Monty's somersault)
+                    up, hop = self.hop_at(self.t + f)
+                    frame = n + min(sp.spec['air'] - 1, int(sp.spec['air'] * up / hop))
+                elif sp.spec['air'] > 1 and self.lift(self.t + f + 0.05) < lift:
                     frame = n + 1
             z = 0
         else:
