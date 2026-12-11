@@ -610,7 +610,8 @@ class Backend(QObject):
         progress = -2
         if app.rebuilding or app.scanning:
             done, total = app.scan_done, app.scan_total
-            text = (f'Building every game again: {done} of {total}' if app.rebuilding
+            text = (f'Updating the games to this version: {done} of {total}' if app.updating
+                    else f'Building every game again: {done} of {total}' if app.rebuilding
                     else f'Looking for your games: {done} of {total} checked')
             if app.scan_current in app.busy:
                 text += f'  -  {title[app.scan_current]}: {app.busy_text(app.scan_current)}'
@@ -649,6 +650,7 @@ class Backend(QObject):
                 app.gs(name).pop('error', None)
             elif kind == 'found':
                 app.gs(name)['file'], app.gs(name)['source'] = map(os.path.normpath, s)
+                app.mark_built(name)
                 app.save_settings()
             elif kind == 'error':
                 app.gs(name)['error'] = s
@@ -665,12 +667,18 @@ class Backend(QObject):
                     app.gs(name)['error'] = s
                 else:
                     app.gs(name).pop('error', None)
+                    app.mark_built(name)
                 app.save_settings()
                 app.scan_done += 1
                 self.sprites = {k: v for k, v in self.sprites.items() if k[0] != name}   # its exe's walk: again
             elif kind == 'rebuild_end':
                 app.rebuilding, app.scan_note = False, s
+                if app.updating:
+                    app.updating, app.scan_note = False, s.replace('Built', 'Updated', 1).replace(' again', ' to this version', 1)
                 self.waited(s)
+                if app.scan_after:   # the start's update done: now the search for games not built yet
+                    app.scan_after = False
+                    app.scan(quiet=True)
             elif kind == 'scan_end':
                 app.scanning = False
                 app.scan_note, app.settings['rejects'] = s
@@ -680,6 +688,8 @@ class Backend(QObject):
                 app.busy.pop(name, None)
                 if s:
                     app.gs(name)['error'] = s
+                else:
+                    app.mark_built(name)
                 app.save_settings()
                 self.sprites = {k: v for k, v in self.sprites.items() if k[0] != name}
             elif kind == 'screen':   # a screen downloaded: its pictures made again

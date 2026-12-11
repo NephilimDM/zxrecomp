@@ -50,7 +50,7 @@ def code_map(cfg, mem, start, known):
     vol = recomp.find_volatile(m, found, smc)
     if vol:
         found = recomp.explore(m, seeds, smc, vol, set())
-    return {a: v[0][1].size for a, v in found.items()}
+    return {a: max(ins.size for _, ins in v) for a, v in found.items()}   # a rewritten one: its longest form
 
 
 def runs(addrs, sizes):
@@ -98,7 +98,7 @@ def add_code(path, sizes, code):
         elif lines[starts[a]][0] != 'c':   # a data block there until now: code from its start
             lines[starts[a]] = 'c' + lines[starts[a]][1:]
             new.append(a)
-        if end not in starts and end <= 0xFFFF:
+        if end not in starts and end not in code and end <= 0xFFFF:   # (code there: inside a block already)
             lines.append(f'b ${end:04X}')
     if new:
         head = [s for s in lines if not LINE.match(s) or s.startswith('@')]

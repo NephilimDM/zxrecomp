@@ -71,6 +71,7 @@ cp "$T/ffmpeg/README.txt" "$L/FFmpeg.txt"
 cp "$T/qt/README.txt" "$L/Qt-PySide6.txt"
 cp "$T/qt/LGPL-3.0.txt" "$L/Qt-PySide6-LGPL-3.0.txt"
 cp "$ROOT/LICENSE" "$REL/LICENSE.txt"
+cp "$ROOT/recomplauncher.json" "$REL/"   # Recomp Launcher on Linux too: its start and prepare name "ZX Recomp" after the .exe
 
 # the readme: Windows' with Linux's names (each change must still find its text: a readme changed since fails here)
 "$PY" - "$ROOT/release-readme.txt" "$REL/README.txt" <<'EOF'
@@ -85,7 +86,8 @@ def sub(old, new, count=1, regex=False):
     s = re.sub(old, new, s) if regex else s.replace(old, new)
 sub('a native Windows game', 'a native Linux game')
 sub('1. Run "ZX Recomp.exe". ', '1. Run "ZX Recomp" (a double click, or ./"ZX Recomp" in a terminal).\n   ')
-sub(r'\nRecomp Launcher\n-+\n(?:.+\n)+\n', '\n', regex=True)   # its recomplauncher.json: Windows' release only
+sub('ZX Recomp.exe, tells it what to ask for (the folder with your games), how to build them (ZX Recomp.exe --prepare',
+    'ZX Recomp, tells it what to ask for (the folder with your games), how to build them (ZX Recomp --prepare')
 sub('Requirements: Windows 10 or 11, 64-bit. ', 'Requirements: 64-bit Linux with a desktop (X11 or Wayland) and the GNU C\n'
     'Library 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 or later).\n')
 sub('tcc-0.9.27.tar.bz2\n', 'tcc-0.9.27.tar.bz2\n'
@@ -95,9 +97,10 @@ sub('tcc-0.9.27.tar.bz2\n', 'tcc-0.9.27.tar.bz2\n'
     '  licences/glibc-copyright.txt, licences/linux-headers-*.txt, details in licences/TinyCC.txt -\n'
     '  source: https://launchpad.net/ubuntu/+source/glibc and https://launchpad.net/ubuntu/+source/linux\n')
 sub('Games\\<Title>.exe', 'Games/<Title>')
-sub('kept in settings.json next to the launcher.\n', 'kept in settings.json next to the launcher.\n'
-    '   It also puts itself among your applications, with its icon (~/.local/share/applications/\n'
-    '   zxrecomp.desktop, its picture in ~/.local/share/icons), written again if you move it.\n')
+sub('the games it now supports.\n', 'the games it now supports.\n'
+    '   The launcher also puts itself among your applications, with its icon (~/.local/share/\n'
+    '   applications/zxrecomp.desktop, its picture in ~/.local/share/icons), written again if you\n'
+    '   move it.\n')
 for old, new in (('zxvideo.dll', 'libzxvideo.so'), ('SDL3.dll', 'libSDL3.so.0'), ('librashader.dll', 'librashader.so'),
                  ('ZX Recomp.exe', 'ZX Recomp'), ('licences\\', 'licences/')):
     sub(old, new, s.count(old) or 1)

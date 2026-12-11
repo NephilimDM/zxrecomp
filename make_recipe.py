@@ -58,7 +58,7 @@ def main():
         if tape.lower().endswith(SNAPSHOTS):
             load_snapshot(tape, mem)
         else:
-            load_tape(tape, cfg['start'], build, mem, code, cfg.get('copy', []))
+            load_tape(tape, cfg['start'], build, mem, code, cfg.get('copy', []), cfg.get('tape_start', 1))
         apply_copies(mem, cfg)   # as recomp.translate checks the player's tape
         crc = code_crc(mem, code, {int(k, 0) for k in cfg.get('smc', {})})
         addrs = [f'{a:04X}' for a in sorted(code)]

@@ -141,8 +141,8 @@ def main():
     app.aboutToQuit.connect(b.musicStop)   # the menu's music: the same
     if arg('--shot') or arg('--moves'):   # tests run by themselves: silent
         b.music_ok = False
-    if b.app.settings.get('folder') and '--dry' not in sys.argv:   # files added since the last time, as the Tk launcher
-        QTimer.singleShot(1000, lambda: b.app.scan(quiet=True))      # does (tests: never, nor on R:); no panel
+    if '--dry' not in sys.argv:   # the games an update changed built again, then the files added since the last time
+        QTimer.singleShot(1000, b.app.update_games)   # (as the Tk launcher did) looked for (tests: never); no panel
     if arg('--shot') or arg('--moves'):
         check(engine.rootObjects()[0], b, arg('--moves'), arg('--shot'))
     sys.exit(app.exec())

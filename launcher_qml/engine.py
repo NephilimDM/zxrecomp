@@ -88,6 +88,7 @@ class Engine:
         self.msgs = multiprocessing.get_context('spawn').Queue()
         self.scanning, self.scan_note, self.rebuilding = False, '', False   # the search: running, how the last went
         self.scan_done, self.scan_total, self.scan_current = 0, 0, None   # its games checked, of, and the one tried
+        self.updating = self.scan_after = False   # a rebuild of the games an update changed; then the search
 
     # ---- settings ----
     def load_settings(self):
@@ -322,22 +323,41 @@ class Engine:
         return [(g, self.gs(g['name'])['file']) for g in self.games
                 if self.ready(g) and os.path.isfile(self.gs(g['name']).get('file') or '')]
 
-    def rebuild_all(self):   # every built game made again from its file (after an update: its fixes)
-        todo = [(g['name'], f) for g, f in self.rebuildable() if g['name'] not in self.busy]
+    def rebuild_all(self):   # every built game made again from its file (the menu's Build every game again)
+        self.rebuild([(g['name'], f) for g, f in self.rebuildable() if g['name'] not in self.busy])
+
+    def rebuild(self, todo, updating=False):
         if self.scanning or self.rebuilding or not todo:
             return
-        self.rebuilding, self.scan_done, self.scan_total, self.scan_current = True, 0, len(todo), None
+        self.rebuilding, self.updating = True, updating
+        self.scan_done, self.scan_total, self.scan_current = 0, len(todo), None
         self.spawn('rebuild', (todo, {g['name']: g['title'] for g in self.games}, self.out_root))
+
+    def mark_built(self, name):   # what its exe was made from (launcher.build_stamp): an update that changes it
+        self.gs(name)['stamp'] = self.core.build_stamp(name)   # builds it again (update_games)
+
+    def outdated(self):   # the built games an update changed (their recipe, the runtime, the translator)
+        return [(g['name'], f) for g, f in self.rebuildable()
+                if g['name'] not in self.busy and self.gs(g['name']).get('stamp') != self.core.build_stamp(g['name'])]
+
+    def update_games(self):
+        """At start (the user, 2026-12-10): the built games an update changed are built again from their files, then
+        the games folder is searched for games not built yet (new ones too), as before."""
+        todo = self.outdated()
+        if todo:
+            self.scan_after = bool(self.settings.get('folder'))
+            self.rebuild(todo, updating=True)
+        elif self.settings.get('folder'):
+            self.scan(quiet=True)
 
     # ---- playing ----
     def play(self, g):
         self.sync_ini(g)
         written = self.gs(g['name']).setdefault('ini', {})
-        for key in ('border', 'shader'):   # the game reads these from its ini
-            written[key] = self.opt(g, key)
+        for key in self.INI_KEYS:   # the game reads these from its ini and writes them back when switched (bezel:
+            v = self.opt(g, key)    # the menu's choice; its frame comes with --bezel)
+            written[key] = ('on' if v else 'off') if key in self.INI_ONOFF else v
             self.ini_set(g, key, written[key])
-        written['bezel'] = 'on' if self.opt(g, 'bezel') else 'off'   # the game's menu writes it back when switched
-        self.ini_set(g, 'bezel', written['bezel'])
         self.save_settings()
         args = ([self.exe(g)] + (['--fullscreen'] if self.opt(g, 'fullscreen') else [])
                 + (['--clash'] if g.get('clash') and self.opt(g, 'clash') else [])
@@ -436,21 +456,25 @@ class Engine:
         self.save_settings()
 
     # ---- the game's .ini, which the game writes too (F6 border, F2 shader) ----
+    INI_KEYS = ('border', 'shader', 'bezel', 'clash', 'bg', 'fullscreen', 'music')   # the game keeps these in its ini
+    INI_ONOFF = ('bezel', 'clash', 'bg', 'fullscreen')   # on or off there, True or False in the settings
+
     def sync_ini(self, g):
-        """F6 and F2 in the game write its border and shader to its ini, its menu its bezel (on, off): a value there
-        that the launcher did not write becomes the game's own setting."""
+        """F6 and F2 in the game write its border and shader to its ini, F3, F4, F7 and F11 its colours, background,
+        music and full screen, its menu all of them and its bezel (on, off): a value there that the launcher did not
+        write becomes the game's own setting."""
         s = self.gs(g['name'])
         written = s.setdefault('ini', {})
         changed = False
-        for key in ('border', 'shader', 'bezel'):
+        for key in self.INI_KEYS:
             v = self.ini_get(g, key, None)
             default = self.settings['defaults'][key]
-            if key == 'bezel':
+            if key in self.INI_ONOFF:
                 default = 'on' if default else 'off'
             if v is None or v == written.get(key) or (key not in written and v == default):
                 continue
             written[key] = v
-            s[key] = v == 'on' if key == 'bezel' else v
+            s[key] = v == 'on' if key in self.INI_ONOFF else v
             changed = True
         if changed:
             self.save_settings()

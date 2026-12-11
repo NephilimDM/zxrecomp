@@ -2,7 +2,8 @@
 
 The folder becomes the games folder (settings.json), and the supported games not built yet are looked for in it and
 built, as the window's search does (launcher.scan). Its progress is printed as Recomp Launcher reads it:
-"progress <0-1> <text>" lines; "progress 1 Already built" when every game is built; "wrong-input game <reason>" and an
+"progress <0-1> <text>" lines; "progress 1 Already built" when nothing was built (its guide's line for a build that
+is current: Recomp Launcher runs this step again after each new release); "wrong-input game <reason>" and an
 exit code other than 0 when the folder is not there or has none of the games. ZXRECOMP_DATA (Recomp Launcher's {data})
 holds the settings and the games, for this step and for the window it starts afterwards (launcher.HOME)."""
 import contextlib
@@ -45,12 +46,23 @@ def run(folder):
         return wrong('That folder is not there (an unplugged drive?).')
     e.settings['folder'] = folder   # the window searches it again at each start (files added since)
     e.save_settings()
+    stale = e.outdated()   # the games an update changed: built again from their files first (the window's start too)
+    titles = {g['name']: g['title'] for g in e.games}
+    for i, (name, path) in enumerate(stale):
+        progress(i / len(stale), f'{titles[name]}: updating it to this version')
+        try:
+            with contextlib.redirect_stdout(core.LogWriter(lambda s: None)), contextlib.redirect_stderr(core.LogWriter(lambda s: None)):
+                core.build(name, path, e.out_root, lambda s: None)
+            e.gs(name).pop('error', None)
+            e.mark_built(name)
+        except Exception as err:   # noqa: BLE001 (shown with the game in the window, as a failed build)
+            e.gs(name)['error'] = str(err)
+        e.save_settings()
     todo = [g for g in e.games if not e.ready(g)]
     before = len(e.games) - len(todo)
     if not todo:
-        progress(1, 'Already built')
+        progress(1, f'Updated {len(stale)} game{"s" * (len(stale) != 1)} to this version' if stale else 'Already built')
         return 0
-    titles = {g['name']: g['title'] for g in e.games}
     total, checked = len(todo), [0]
 
     def say(kind, name, text):   # launcher.scan's messages, as the window's search takes them (backend.take_messages)
@@ -59,6 +71,7 @@ def run(folder):
         elif kind == 'found':
             e.gs(name)['file'], e.gs(name)['source'] = map(os.path.normpath, text)
             e.gs(name).pop('error', None)
+            e.mark_built(name)
             e.save_settings()
             progress(checked[0] / total, f'{titles[name]}: built')
         elif kind == 'error':   # a build that failed for another reason: shown with the game in the window
@@ -80,5 +93,9 @@ def run(folder):
     if not n and not before:
         return wrong("None of the supported games is in that folder (a copy of your own is found by the game's name "
                      "in its file name).")
-    progress(1, (f'Built {n} game{"s" * (n != 1)}' if n else 'No new game') + (f', {before} built before' if before else ''))
+    if not n and not stale:   # nothing new, nothing an update changed: the build is current
+        progress(1, 'Already built')
+    else:
+        progress(1, ', '.join(t for t in (f'Updated {len(stale)} game{"s" * (len(stale) != 1)} to this version' if stale else '',
+                                          f'Built {n} new game{"s" * (n != 1)}' if n else '') if t))
     return 0

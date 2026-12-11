@@ -34,7 +34,8 @@ def content(path, entry):
 
 
 def check(job):
-    """(game name, sha1, recognised or not) for one content, written to a file of the right name."""
+    """(game name, sha1, recognised or not, the unexpected error's type or None) for one content, written to a file
+    of the right name."""
     name, sha, fname, data, tmp = job
     work = os.path.join(tmp, f'w{os.getpid()}')
     tape = os.path.join(work, 'in', sha[:12] + os.path.splitext(fname)[1].lower())
@@ -43,10 +44,12 @@ def check(job):
         f.write(data)
     try:
         with open(os.devnull, 'w') as null, contextlib.redirect_stdout(null), contextlib.redirect_stderr(null):
-            launcher.recognise(name, tape, os.path.join(work, name))
-        return name, sha, True
-    except BaseException:   # not a release the recipe knows (or no tape at all)
-        return name, sha, False
+            launcher.recognise(name, tape, {})   # the translation in memory, as the launcher makes it
+        return name, sha, True, None
+    except RuntimeError:   # not a release the recipe knows
+        return name, sha, False, None
+    except BaseException as e:   # no tape at all, or one SkoolKit cannot play; counted, so that a broken check shows
+        return name, sha, False, type(e).__name__
     finally:
         os.remove(tape)
 
@@ -64,17 +67,23 @@ def main():
                 files.setdefault((name, sha), set()).add(fname)
                 jobs.setdefault((name, sha), (len(data), fname, data))
     print(f'{len(jobs)} contents to check, from {sum(len(v) for v in files.values())} files')
-    ok = {}
+    ok, errors = {}, {}
     with tempfile.TemporaryDirectory() as tmp, cf.ProcessPoolExecutor(max(1, (os.cpu_count() or 2) - 2)) as pool:
         work = [(n, s, fname, data, tmp) for (n, s), (_, fname, data) in jobs.items()]
-        for i, (name, sha, good) in enumerate(pool.map(check, work, chunksize=4)):
+        for i, (name, sha, good, err) in enumerate(pool.map(check, work, chunksize=4)):
             if good:
                 ok.setdefault(name, []).append(sha)
+            if err:
+                errors[err] = errors.get(err, 0) + 1
             if i % 50 == 0:
                 print(f'  {i}/{len(work)}', flush=True)
+    if errors:
+        print('not recognised through an error: ' + ', '.join(f'{n} {k}' for k, n in sorted(errors.items())))
+    if not ok:   # (2026-12-10: a stale call made every check fail, and every list was written empty)
+        sys.exit('no file recognised at all: the check is broken; the known.txt files are left as they were')
     for g in games:
         lines = sorted(f'{jobs[g["name"], s][0]} {s}' for s in ok.get(g['name'], []))
-        with open(os.path.join(ROOT, 'recipes', g['name'], 'known.txt'), 'w', encoding='utf-8') as f:
+        with open(os.path.join(ROOT, 'recipes', g['name'], 'known.txt'), 'w', encoding='utf-8', newline='\n') as f:
             f.write(''.join(line + '\n' for line in lines))
         print(f'{g["name"]}: {len(lines)} known')
 

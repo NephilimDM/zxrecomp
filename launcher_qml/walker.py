@@ -32,8 +32,8 @@ class Sprite:
         w = strip.width // n
         tall = h + spec.get('fly', 0) + 2 * bool(spec.get('fly'))
         k = max(1, int(WALK_HIGH * s / tall))
-        if spec.get('fit'):
-            k = WALK_FIT * s / tall
+        if spec.get('fit'):   # true: as tall as the room under the names; a number: that tall (design px)
+            k = (WALK_FIT if spec['fit'] is True else spec['fit']) * s / tall
         if spec.get('props') and spec.get('jump'):
             need = max(8 if isinstance(p, int) else p['height'] for p in spec['props']) + 5
             most = WALK_ROOM * s / (h + need)
@@ -265,7 +265,9 @@ class Walker:
             lift = self.lift(self.t + f)
             x, y = self.X(96) + box * k, self.Y(LINE_Y) - (h + lift) * k
             if lift > 0 and sp.spec.get('air'):
-                frame = n
+                frame = n   # its pose in the air; with two, the second coming down (Decathlon's hurdle jump)
+                if sp.spec['air'] > 1 and self.lift(self.t + f + 0.05) < lift:
+                    frame = n + 1
             z = 0
         else:
             px, py = self.prev

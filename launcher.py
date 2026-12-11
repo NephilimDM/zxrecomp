@@ -79,7 +79,7 @@ def find(*candidates):
     raise FileNotFoundError(f'{candidates[0]} is missing from the launcher')
 
 
-VERSION = '0.3.0'
+VERSION = '0.3.1'
 WINDOWS = os.name == 'nt'
 # a built game's file name ends in EXE; SDL 3 and librashader, one copy for all the games in the games folder (Linux:
 # the games' executables and the launcher's own copies look for these names)
@@ -263,6 +263,43 @@ def recognise(name, tape, files):
                        'Supported releases, and why this file is not one of them:\n' + '\n'.join(failed))
 
 
+def _code_digest(code, h):   # a function's code, deterministic (marshal's bytes are not: they depend on refcounts)
+    h.update(code.co_code + repr(code.co_names).encode())
+    for c in code.co_consts:
+        if hasattr(c, 'co_code'):
+            _code_digest(c, h)
+        else:   # a frozenset's order changes from run to run (string hashes): sorted
+            h.update(repr(sorted(c, key=repr) if isinstance(c, frozenset) else c).encode())
+
+
+@functools.lru_cache(maxsize=1)
+def _shared_stamp():
+    """The runtime's sources (what TinyCC compiles with each game) and the translator's code (recomp.py), as a hash."""
+    h = hashlib.sha1()
+    rt = os.path.dirname(find('runtime/spectrum.c', 'spectrum.c'))
+    for f in sorted(os.listdir(rt)):
+        if f.endswith(('.c', '.h')):
+            with open(os.path.join(rt, f), 'rb') as fh:
+                h.update(f.encode() + fh.read())
+    try:
+        _code_digest(recomp.__spec__.loader.get_code('recomp'), h)
+    except Exception:   # noqa: BLE001 (a loader without its code: each new version builds every game again)
+        h.update(VERSION.encode())
+    return h.hexdigest()
+
+
+def build_stamp(name):
+    """What a game's exe is made from, as a hash: its recipe (not its pictures: shortcut, a .zxbg changed alone is
+    not seen; reading 150 MB of them at each start would be slow), the runtime's sources and the translator's code.
+    The launcher keeps it with each game it builds; at its start a built game whose stamp differs (an update changed
+    one of them; a game built before stamps: none) is built again from its file (the user, 2026-12-10)."""
+    h = hashlib.sha1(_shared_stamp().encode())
+    for f in sorted(recipe_files(name)):
+        if f.endswith(('.toml', '.txt')) and f != 'known.txt':   # known.txt: which files are recognised, not the exe
+            h.update(f.encode() + recipe_read(os.path.join(RECIPES, name, f)))
+    return h.hexdigest()
+
+
 def build(name, tape, out_root, log=print):
     """recipes/<name> + the player's tape -> <out_root>/<Title>.exe (Linux: <Title>; and <Title>.zxbg). Returns the exe. All in memory: the
     translation (game.c), the game's memory and the tape's snapshot are never written, only the exe and its files
@@ -427,15 +464,16 @@ def rank(game, fname):
 
 
 def known_files():
-    """{size: {sha1: game name}}: the files known to be a supported release (recipes/<name>/known.txt,
-    made by known_files.py: `<size> <sha1>` a line), found whatever their names."""
+    """{size: {sha1: {game names}}}: the files known to be a supported release (recipes/<name>/known.txt,
+    made by known_files.py: `<size> <sha1>` a line), found whatever their names. One file may hold two games
+    (Daley Thompson's Decathlon: both days on one tape)."""
     out = {}
     for name in recipe_files():
         if 'known.txt' in recipe_files(name):
             for line in recipe_read(os.path.join(RECIPES, name, 'known.txt')).decode('utf-8').splitlines():
                 if line.strip():
                     size, sha = line.split()[:2]
-                    out.setdefault(int(size), {})[sha] = name
+                    out.setdefault(int(size), {}).setdefault(sha, set()).add(name)
     return out
 
 
@@ -461,9 +499,9 @@ def candidates(folder, games):
 
     def add(path, entry, name, size, read):
         ext = EXT_ORDER.index(os.path.splitext(name)[1].lower())
-        by_content = known[size].get(hashlib.sha1(read()).hexdigest()) if size in known else None
+        by_content = known[size].get(hashlib.sha1(read()).hexdigest(), ()) if size in known else ()
         for g in games:
-            r = -1 if by_content == g['name'] else rank(g, name)
+            r = -1 if g['name'] in by_content else rank(g, name)
             if r is not None:
                 k = (g['name'], path, entry)
                 best[k] = min(best.get(k, (99,)), (r, ext, len(name)))

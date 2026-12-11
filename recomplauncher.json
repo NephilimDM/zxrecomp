@@ -2,6 +2,7 @@
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "ZX Recomp",
+  "repo": "NephilimDM/zxrecomp",
   "inputs": [
     {
       "id": "game",
@@ -12,13 +13,13 @@
   ],
   "prepare": {
     "label": "Find and build your games",
-    "program": ["ZX Recomp.exe"],
+    "program": ["ZX Recomp.exe", "ZX Recomp"],
     "args": ["--prepare", "{input:game}"],
     "env": { "ZXRECOMP_DATA": "{data}" },
-    "done": ["{data}/Games/SDL3.dll"]
+    "done": ["{data}/Games/shaders/Scanlines.slangp"]
   },
   "start": {
-    "program": ["ZX Recomp.exe"],
+    "program": ["ZX Recomp.exe", "ZX Recomp"],
     "env": { "ZXRECOMP_DATA": "{data}" }
   },
   "saves": ["{data}/settings.json", "{data}/Games/*.hiscore", "{data}/Games/*.ini"]

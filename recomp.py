@@ -28,6 +28,7 @@ import zlib
 
 import skoolkit
 from skoolkit import skool2bin, sna2skool, tap2sna
+from skoolkit import SkoolKitError
 from skoolkit.snapshot import Z80, Snapshot
 
 ROM48 = os.path.join(os.path.dirname(skoolkit.__file__), 'resources', '48.rom')
@@ -71,14 +72,16 @@ def cv(v, n=1):
 class Ctx:
     """The bytes of one instruction. Operand bytes in `vol` are read at run time."""
 
-    def __init__(self, mem, addr, vol=frozenset(), opcode=None, opoff=0):
-        self.mem, self.a, self.vol, self.opcode, self.opoff = mem, addr, vol, opcode, opoff
+    def __init__(self, mem, addr, vol=frozenset(), opcode=None, opoff=0, opcode2=None):
+        self.mem, self.a, self.vol, self.opcode, self.opoff, self.opcode2 = mem, addr, vol, opcode, opoff, opcode2
         self.ops = set()      # offsets of operand bytes
         self.writes = set()   # constant addresses written by this instruction
 
     def byte(self, off):
         if off == self.opoff and self.opcode is not None:
             return self.opcode
+        if off == self.opoff + 1 and self.opcode2 is not None:   # a prefix's rewritten next byte (explore)
+            return self.opcode2
         return self.mem[(self.a + off) & 0xFFFF]
 
     def imm(self, off, n=1):
@@ -540,14 +543,19 @@ def explore(mem, seeds, smc, vol, skool_code, fixed=frozenset()):
             # a rewritten opcode comes with rewritten operands: read them at run time (but for a cheat's, the
             # program's own writes into its operands stay known)
             vv = vol if v is None or s in fixed else vol | {(a + i) & 0xFFFF for i in range(1, 4)}
-            try:
-                ins = decode(Ctx(mem, a, vv, v, 0 if s is None else (s - a) & 0xFFFF))
-            except Unsupported as e:
-                sys.exit(f'${a:04X}: {e} (bytes {mem[a:a + 4].hex()})')
-            found[a].append((v, ins))
-            for n in successors(a, ins, mem):
-                if n not in found:
-                    todo.append(n)
+            # a rewritten prefix whose next byte is rewritten too (Decathlon's CB 4F or NOP NOP, the bit a defined
+            # key's): one variant per pair, (prefix, next byte)
+            nexts = smc[(a + 1) & 0xFFFF] if s == a and v in (0xCB, 0xED, 0xDD, 0xFD) and (a + 1) & 0xFFFF in smc \
+                else [None]
+            for w in nexts:
+                try:
+                    ins = decode(Ctx(mem, a, vv, v, 0 if s is None else (s - a) & 0xFFFF, w))
+                except Unsupported as e:
+                    sys.exit(f'${a:04X}: {e} (bytes {mem[a:a + 4].hex()})')
+                found[a].append((v if w is None else (v, w), ins))
+                for n in successors(a, ins, mem):
+                    if n not in found:
+                        todo.append(n)
         if a >= 0x4000 and a not in skool_code:
             warn.append(a)
     if warn and skool_code:   # without a code list every address is "new"
@@ -650,10 +658,11 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
     once = {b for first, last in cfg.get('run_once', []) for b in range(first, last + 1)}   # code that becomes data
     once |= {b for c in cfg.get('copy', []) if c.get('swap') for b in range(c['to'], c['to'] + copy_len(c))}   # swapped out: data
     for a, variants in found.items():
-        for _, ins in variants:
+        for v, ins in variants:
             for off in range(ins.size):
                 b = (a + off) & 0xFFFF
-                if b >= 0x4000 and b not in vol and b not in once and b != smc_at(mem, a, smc):
+                if b >= 0x4000 and b not in vol and b not in once and b != smc_at(mem, a, smc) \
+                        and not (isinstance(v, tuple) and off == 1):   # a rewritten prefix's rewritten next byte
                     codemap[b] = 1
 
     joystick, pad_keys, joy_keys = pad_config(cfg.get('pad', {}))
@@ -762,13 +771,19 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
             if falls and following != nxt:
                 code += f' goto L_{nxt:04x};'
         else:
-            cases = []
+            cases, pairs = [], {}
+            s = h4(smc_at(mem, a, smc))
             for v, ins in variants:
                 code, falls = c_code(a, ins)
                 if falls:
                     code += f' goto L_{(a + ins.size) & 0xFFFF:04x};'
-                cases.append(f'case 0x{v:02x}: {{ {code} }}')
-            s = h4(smc_at(mem, a, smc))
+                if isinstance(v, tuple):   # (prefix, next byte): a switch on the next byte inside the prefix's case
+                    pairs.setdefault(v[0], []).append(f'case 0x{v[1]:02x}: {{ {code} }}')
+                else:
+                    cases.append(f'case 0x{v:02x}: {{ {code} }}')
+            s2 = h4((a + 1) & 0xFFFF)
+            cases += [f'case 0x{v:02x}: switch (mem[{s2}]) {{ {" ".join(c)} }} smc_hit({s2}, mem[{s2}]);'
+                      for v, c in pairs.items()]
             code = f'switch (mem[{s}]) {{ {" ".join(cases)} }} smc_hit({s}, mem[{s}]);'
         out.append(f'L_{a:04x}: TR({h4(a)}); {code} /* {text.replace("*/", "* /")} */')
 
@@ -860,10 +875,10 @@ def write_walk(out_dir, mem, cfg):
     ink = bytes(PALETTE[walk.get('ink', 15)]) + b'\xff'
     if parts:   # each part [addr, bytes a row, rows, x, y in the frame], drawn in order: a later one's mask (its
         ons = []   # bytes `mask` from the image's, a set bit solid: Knight Lore's) hides what is under it, as the game
-        for fr in parts:
+        for fr in parts:   # (a 6th value: the part's own step, Decathlon's legs a column of 16 bytes among ones of 24)
             on = set()
-            for a, wd, hp, dx, dy in fr:
-                sub = dict(walk, width=wd, height=hp)
+            for a, wd, hp, dx, dy, *step in fr:
+                sub = dict(walk, width=wd, height=hp, **({'step': step[0]} if step else {}))
                 if 'mask' in walk:
                     on -= {(x + dx, y + dy) for x, y in sprite_on(mem, sub, a + walk['mask'])}
                 on |= {(x + dx, y + dy) for x, y in sprite_on(mem, sub, a)}
@@ -957,12 +972,15 @@ def write_icon(out_dir, mem, icon):
     return window_icon
 
 
-def load_tape(tape, start, out_dir, mem, code, copies=()):
+def load_tape(tape, start, out_dir, mem, code, copies=(), block=1):
     """Load a TZX/TAP as a Spectrum would (SkoolKit's tap2sna), stopping at the game's start
     address: memory and registers at that moment start the game. Returns (registers, state).
-    copies ([[copy]]) only for the comparison with the skool file, which has them."""
-    with open(tape, 'rb') as f:   # cached per tape content and start address
-        tag = zlib.crc32(f.read() + start.to_bytes(2, 'little'))
+    copies ([[copy]]) only for the comparison with the skool file, which has them.
+    block (game.toml tape_start): the tape's first block to play, for a game that is not the
+    tape's first program (Daley Thompson's Decathlon: both days on one tape); a tape without
+    that block holds the program alone, and plays from its start."""
+    with open(tape, 'rb') as f:   # cached per tape content, start address and first block
+        tag = zlib.crc32(f.read() + start.to_bytes(2, 'little') + bytes([block - 1]))
     name = f'tape-{tag:08x}.z80'
     z80 = None if isinstance(out_dir, dict) else os.path.abspath(os.path.join(out_dir, name))
     if z80 is None or not os.path.exists(z80):
@@ -978,7 +996,12 @@ def load_tape(tape, start, out_dir, mem, code, copies=()):
                 Z80.write = keep
             nowhere = os.path.join(tempfile.gettempdir(), name)   # named for tap2sna's message, never written
             try:
-                tap2sna.main(['--start', str(start), os.path.basename(tape), z80 or nowhere])
+                try:
+                    tap2sna.main(['--start', str(start), '--tape-start', str(block), os.path.basename(tape), z80 or nowhere])
+                except SkoolKitError:   # no such block: a tape of this program alone (Day 2 on a TZX of its own)
+                    if block == 1:
+                        raise
+                    tap2sna.main(['--start', str(start), os.path.basename(tape), z80 or nowhere])
             finally:
                 os.chdir(cwd)
                 Z80.write = real
@@ -1031,7 +1054,7 @@ def start_memory(cfg, cfg_dir, out_dir, tape=None):
         pc = load_snapshot(tape, mem)[-1]
         start = pc if pc >= 0x4000 else start
     else:
-        load_tape(tape, start, out_dir, mem, [])
+        load_tape(tape, start, out_dir, mem, [], block=cfg.get('tape_start', 1))
     apply_copies(mem, cfg)
     return mem, start
 
@@ -1225,7 +1248,8 @@ def translate(cfg_file, out_dir, tape=None):
             start = pc
             cfg['wait_key'] = False
     elif tape:   # memory and registers from loading the tape
-        regs, state = load_tape(tape, start, out_dir, mem, code if 'skool' in cfg else [], cfg.get('copy', []))
+        regs, state = load_tape(tape, start, out_dir, mem, code if 'skool' in cfg else [], cfg.get('copy', []),
+                                cfg.get('tape_start', 1))
     kept = [(c['to'], bytes(mem[c['to']:c['to'] + copy_len(c)])) for c in cfg.get('copy', []) if c.get('swap')]
     apply_copies(mem, cfg)   # before the version check: the copied code is code too
     if tape and code and 'code_crc' in cfg and code_crc(mem, code, smc) != cfg['code_crc']:

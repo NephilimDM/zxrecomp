@@ -51,7 +51,9 @@ How to use
    folder sit there once for all of them: a game copied elsewhere needs those three and its own
    files next to it. Games built by an older ZX Recomp, each in a folder of its own, go on
    working there; "Build every game again" moves them into Games, keeping their choices and
-   records. Your launcher choices are kept in settings.json next to the launcher.
+   records. Your launcher choices are kept in settings.json next to the launcher. A new version
+   of ZX Recomp, at its first start, builds again the games it changed (its fixes reach them),
+   then looks in your games folder for the games it now supports.
 
 Recomp Launcher
 ---------------
@@ -130,6 +132,10 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
   (1989)(Encore)(48K-128K)", also Durell's "(48K-128K)[tr pl]" tape (in English all the same)
   and untagged "(48K-128K).tap" and the Erbe re-release; the main "(48K-128K).tzx" is the 128K
   version, which needs a 128K Spectrum
+- Daley Thompson's Decathlon, day 1 and day 2 (Ocean, 1984): "Daley Thompson's Decathlon
+  (1984)(Ocean)" as .tap, both days on one tape (= "Daley Thompson's Decathlon (Europe)"), for
+  both games; also each day's own .tzx and .z80 ("- Day 1", "- Day 2"), the Zafi Chip
+  re-releases and some [a] dumps (not those SkoolKit cannot load)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -293,6 +299,12 @@ R redefine keys, M a mission code, S start. Keys as Saboteur!'s. Controller (the
 on Kempston): stick moves, A or right trigger fires, START = S. F3: the background keeps
 its colours around Nina (the original blacks out every cell she is in). F7: the title tune
 on a synth, with real drums.
+Daley Thompson's Decathlon, day 1 and day 2 (two games, the two programs of the tape): on the menu
+1 keyboard, 2 Kempston joystick, 3 Protek, 4 Sinclair, 5 demo; with the keyboard REDEFINE KEYS
+Y or N; then your name: M and N go round the letters, Symbol Shift picks one. Keys: N left foot
+and M right foot in turn to run, Symbol Shift jumps or throws. Controller: START = 2 (Kempston),
+left and right in turn to run, A or right trigger jumps or throws. F7: the tunes (before each
+event, at the end of the day) on a synth.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

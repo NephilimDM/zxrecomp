@@ -23,7 +23,15 @@ kept if the instruction is the same there (a 16-bit operand may differ: it moves
 else the same 4 instructions (operands masked) once within 1K, else 6 once anywhere. What is
 carried and not translated is listed; the rest (code the releases do differently) only counted.
 A single instruction can be carried into data by chance: check each one found (Pyjamarama v2's
-music player is another, its LD BC,nn matched data)."""
+music player is another, its LD BC,nn matched data).
+
+Rewritten code (recordings of our release): the recording is replayed once more, frame by frame, with the
+two rules our build keeps at run time (spectrum.c's smc_hit): a byte of translated code that is not
+listed as rewritten (game.c's codemap) must not change, and an instruction the game rewrites must hold,
+when it runs, a value its translation knows ([smc]; with a rewritten prefix, the byte after it too).
+Each break is a "The program rewrote its own code" waiting at that point of the game: an [smc] value
+or a volatile operand missing. Checked at the end of each frame, not at each write: a byte changed
+and put back within a frame is not seen."""
 import contextlib
 import glob
 import io
@@ -158,6 +166,102 @@ def check(game, tmp):
               + (f'{len(miss)} not translated' if miss else 'all translated'))
         if miss:
             print('   ' + ' '.join(f'${s:04X}' + (f'-${e:04X}' if e != s else '') for s, e in runs))
+        if rzx not in other:
+            ext = opts[opts.index('--snapshot') + 1] if '--snapshot' in opts else None
+            breaks = rewrites(game, rzx, ext)
+            print(f'   rewritten code: ' + (f'{len(breaks)} breaks of the run-time rules' if breaks else 'all known'))
+            for frame, a, v, what in breaks[:20]:
+                print(f'     frame {frame}: ${a:04X} = ${v:02X} ({what})')
+
+
+def build_rules(game):
+    """game.c's write guard (codemap: bytes of translated code no write may change) and, for each
+    instruction the game rewrites, the switch that picks its translation: {address: (byte, {value: nested})},
+    nested None or (the next byte, {value: None}) for a rewritten prefix."""
+    text = open(os.path.join(ROOT, 'build', game, 'game.c'), encoding='utf-8').read()
+    m = re.search(r'codemap\[65536\] = \{(.*?)\};', text, re.S)
+    guard = bytes(int(x) for x in m.group(1).replace('\n', '').split(','))
+    switches = {}
+    for line in text.splitlines():
+        if not line.startswith('L_') or 'switch (mem[' not in line:
+            continue
+        depth, stack, top, last_case = 0, [], None, {}
+        for t in re.finditer(r'switch \(mem\[0x([0-9a-f]+)\]\) \{|case 0x([0-9a-f]+):|\{|\}', line):
+            if t.group(1):
+                depth += 1
+                node = (int(t.group(1), 16), {})
+                if stack:   # nested: inside the case just seen of the outer switch
+                    stack[-1][1][1][last_case[len(stack) - 1]] = node
+                else:
+                    top = node
+                stack.append((depth, node))
+            elif t.group(2):
+                if stack and depth == stack[-1][0]:
+                    value = int(t.group(2), 16)
+                    stack[-1][1][1].setdefault(value, None)
+                    last_case[len(stack) - 1] = value
+            elif t.group(0) == '{':
+                depth += 1
+            else:
+                depth -= 1
+                if stack and depth < stack[-1][0]:
+                    stack.pop()
+        switches[int(line[2:6], 16)] = top
+    return guard, switches
+
+
+def rewrites(game, rzx, snapshot):
+    """Replays rzx frame by frame and returns the breaks of our build's run-time rules (see the top):
+    [(frame, address, value, what)], the first of each address."""
+    from types import SimpleNamespace as N
+    guard, switches = build_rules(game)
+    chunks = [i for i in range(0, 65536, 64) if any(guard[i:i + 64])]   # compared a slice at a time (no numpy here)
+    found = {}
+
+    class Hook:   # rzxplay's screen: draw() runs after every frame
+        prev = None
+
+        def draw(self, scr, frame, border):
+            border[:] = border[-1:]
+            m = ctx.simulator.memory   # a 128K's: its four banks paged in now
+            cur = b''.join(bytes(q) for q in m.memory) if hasattr(m, 'memory') else bytes(m[:65536])
+            if self.prev is not None:
+                for i in chunks:
+                    if cur[i:i + 64] != self.prev[i:i + 64]:
+                        for a in range(i, i + 64):
+                            if guard[a] and cur[a] != self.prev[a]:
+                                found.setdefault(a, (frame, a, cur[a], 'translated code written'))
+            for pc in ctx.exec_map:
+                sw = switches.get(pc)
+                if sw:
+                    byte, cases = sw
+                    v = cur[byte]
+                    if v not in cases:
+                        found.setdefault(byte, (frame, byte, v, f'unknown variant of the instruction at ${pc:04X}'))
+                    elif cases[v]:
+                        byte2, cases2 = cases[v]
+                        if cur[byte2] not in cases2:
+                            found.setdefault(byte2, (frame, byte2, cur[byte2],
+                                                     f'unknown variant of the instruction at ${pc:04X}'))
+            ctx.exec_map.clear()
+            self.prev = cur
+            return True
+
+    blocks = rzxplay.parse_rzx(rzx)
+    if snapshot:   # an external snapshot (see options)
+        blocks.insert(0, rzxplay.RZXBlock(None, Snapshot.get(snapshot)))
+    ctx = rzxplay.RZXContext(Hook())
+    ctx.exec_map = set()
+    for b in blocks:
+        if isinstance(b.obj, rzxplay.InputRecording):
+            ctx.total_frames += len(b.obj.frames)
+    opts = N(cmio=False, python=False, quiet=True, force=True, stop=None)
+    with contextlib.redirect_stdout(io.StringIO()):
+        while blocks:
+            rzxplay.process_block(blocks.pop(0).obj, opts, 0, ctx)
+            if ctx.stop:
+                break
+    return sorted(found.values())
 
 
 def who(game, target, tmp):

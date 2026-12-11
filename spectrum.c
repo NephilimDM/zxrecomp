@@ -1180,9 +1180,13 @@ static void set_title(void) {   /* "<game> (ZX Recomp)" (the user, 2026-12-05); 
 static Uint64 hover_quiet;
 static void quiet_hover(void) { hover_quiet = SDL_GetPerformanceCounter() + SDL_GetPerformanceFrequency() / 2; }
 static void toggle_fullscreen(void) {     /* borderless window over the whole monitor (SDL's desktop full screen) */
-    SDL_SetWindowFullscreen(wnd, !full_screen());
+    int on = !full_screen();
+    SDL_SetWindowFullscreen(wnd, on);
+    video_ini_set("fullscreen", on ? "on" : "off");   /* kept for the next start (the launcher takes it too) */
     quiet_hover();
 }
+static void toggle_clash(void) { clash_on = !clash_on; video_ini_set("clash", clash_on ? "on" : "off"); }   /* F3 */
+static void toggle_bg(void) { bg_on = !bg_on; video_ini_set("bg", bg_on ? "on" : "off"); }   /* F4 */
 static int help_swap;   /* F1 with no border: shown with the mini one, which its text needs */
 static void frame_border(int px) {
     border_px = px;
@@ -1214,6 +1218,7 @@ static void next_border(int step) {   /* full, mini, none */
 }
 static void toggle_music(void) {   /* beeper <-> synth (piano, guitar: --music only) */
     instrument = instrument == INSTR_BEEPER ? INSTR_SYNTH : INSTR_BEEPER;
+    video_ini_set("music", instr_names[instrument]);
     memset(voices, 0, sizeof voices);
     memset(sfx, 0, sizeof sfx);
     nnotes = 0;   /* the last frame's notes, not yet mixed: else they sound over the beeper on resume */
@@ -1254,8 +1259,8 @@ static void menu_act(int dir) {   /* -1 left, 1 right, 0 Enter or A */
     switch (menu_sel) {
     case M_RESUME: if (!dir) menu_close(); break;
     case M_SHADER: if (!dir) shade_open(0); else { video_select(dir); set_title(); } break;
-    case M_CLASH: clash_on = !clash_on; break;
-    case M_BG: bg_on = !bg_on; break;
+    case M_CLASH: toggle_clash(); break;
+    case M_BG: toggle_bg(); break;
     case M_MUSIC: toggle_music(); break;
     case M_RUMBLE:   /* on: a short one, to feel it */
         rumble_on = !rumble_on;
@@ -1348,8 +1353,8 @@ static void on_event(const SDL_Event *e) {
     }
     if (first && k == SDLK_F11) { toggle_fullscreen(); return; }
     if (first && k == SDLK_F1) { toggle_help(); return; }
-    if (first && k == SDLK_F3 && game_clash) { clash_on = !clash_on; return; }
-    if (first && k == SDLK_F4 && game_backgrounds) { bg_on = !bg_on; return; }
+    if (first && k == SDLK_F3 && game_clash) { toggle_clash(); return; }
+    if (first && k == SDLK_F4 && game_backgrounds) { toggle_bg(); return; }
     if (first && k == SDLK_F7 && game_audio) { toggle_music(); return; }
     if (first && k == SDLK_F6) { next_border(1); return; }
     if (first && k == SDLK_PAUSE) { paused = !paused; set_title(); return; }
@@ -1462,7 +1467,7 @@ static void pad_system(const XINPUT_GAMEPAD *g) {
     }
     if (hit & P_MENU) { menu_open(); return; }
     if ((hit & (P_NEXT | P_PREV)) && gl_ok) { video_select(hit & P_NEXT ? 1 : -1); set_title(); }
-    if ((hit & P_CLASH) && game_clash) clash_on = !clash_on;
+    if ((hit & P_CLASH) && game_clash) toggle_clash();
 }
 
 /* [pad] fourway: the Horace games check up and down before left and right, so a stick pushed
@@ -1738,7 +1743,7 @@ static void wait_key(void) {
 }
 
 int main(int argc, char **argv) {
-    int check_shaders = 0, border_arg = -1;
+    int check_shaders = 0, border_arg = -1, given = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8 */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
@@ -1750,9 +1755,9 @@ int main(int argc, char **argv) {
             watch_hi = (uint16_t)strtol(argv[++i], NULL, 0);
             watch = calloc(65536, sizeof *watch);
         }
-        else if (!strcmp(argv[i], "--clash")) clash_on = 1;   /* start with the colour clash fix on */
-        else if (!strcmp(argv[i], "--fullscreen")) start_full = 1;
-        else if (!strcmp(argv[i], "--bg")) bg_on = 1;   /* start with the background on */
+        else if (!strcmp(argv[i], "--clash")) clash_on = 1, given |= 1;   /* start with the colour clash fix on */
+        else if (!strcmp(argv[i], "--fullscreen")) start_full = 1, given |= 2;
+        else if (!strcmp(argv[i], "--bg")) bg_on = 1, given |= 4;   /* start with the background on */
         else if (!strcmp(argv[i], "--bezel") && i + 1 < argc) bezel_file = argv[++i];   /* a frame at full screen (QOI) */
         else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) cheat_on[atoi(argv[++i]) & 7] = 1;   /* cheat N (0-7) on */
         else if (!strcmp(argv[i], "--hiscore")) hs_test = 1;   /* [hiscore] in a test run too (its .hiscore next to the exe) */
@@ -1762,6 +1767,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--border") && i + 1 < argc && border_from(argv[i + 1]) >= 0)
             border_arg = border_from(argv[++i]);   /* full, mini, none (else zxrecomp.ini, else mini) */
         else if (!strcmp(argv[i], "--music") && i + 1 < argc) {   /* start with the music on an instrument */
+            given |= 8;
             for (int k = 0; k < INSTRUMENTS; k++)
                 if (!strcmp(argv[i + 1], instr_names[k])) instrument = k;
             i++;
@@ -1811,6 +1817,14 @@ int main(int argc, char **argv) {
         if (border_arg >= 0) {}
         else if (video_ini_get("border", name, sizeof name) && border_from(name) >= 0) border_px = border_from(name);
         if (video_ini_get("rumble", name, sizeof name)) rumble_on = strcmp(name, "off") != 0;
+        /* what the game's menu (or F3, F4, F7, F11) last chose, unless the command line says: the launcher writes these
+           too before it starts the game, and takes the game's choices back after (2026-12-10: they were not kept) */
+        if (!(given & 1) && video_ini_get("clash", name, sizeof name)) clash_on = !strcmp(name, "on");
+        if (!(given & 2) && video_ini_get("fullscreen", name, sizeof name)) start_full = !strcmp(name, "on");
+        if (!(given & 4) && video_ini_get("bg", name, sizeof name)) bg_on = !strcmp(name, "on");
+        if (!(given & 8) && video_ini_get("music", name, sizeof name))
+            for (int k = 0; k < INSTRUMENTS; k++)
+                if (!strcmp(name, instr_names[k])) instrument = k;
         open_window();
         if (start_full) toggle_fullscreen();
         open_audio();

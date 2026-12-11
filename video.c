@@ -454,10 +454,12 @@ void video_ini_set(const char *key, const char *value) {   /* keeps the other ke
     FILE *f = fopen(ini_path(), "w");
     if (!f) { free(text); return; }
     for (line = text; line && *line; line = next) {
+        char *e;
         next = strchr(line, '\n');
         next = next ? next + 1 : line + strlen(line);
-        if (!(!strncmp(line, key, n) && line[n] == '=') && *line != '\r' && *line != '\n')
-            fprintf(f, "%.*s%s", (int)(next - line), line, next[-1] == '\n' ? "" : "\n");
+        for (e = next; e > line && (e[-1] == '\n' || e[-1] == '\r'); e--) {}   /* its own line end, dropped: */
+        if (e > line && !(!strncmp(line, key, n) && line[n] == '='))       /* "w" writes \r\n on Windows (a \r */
+            fprintf(f, "%.*s\n", (int)(e - line), line);                    /* more each save, 2026-12-10) */
     }
     fprintf(f, "%s=%s\n", key, value);
     fclose(f);

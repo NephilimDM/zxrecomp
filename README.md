@@ -24,6 +24,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Back to Skool (Microsphere, 1985)
 - Bruce Lee (U.S. Gold, 1985)
 - Cookie (Ultimate Play the Game, 1983)
+- Daley Thompson's Decathlon, day 1 and day 2 (Ocean Software, 1984)
 - Firelord (Hewson Consultants, 1986)
 - Frankie Goes to Hollywood (Ocean Software, 1985)
 - Head over Heels (Ocean, 1987)
@@ -61,8 +62,8 @@ The releases each game accepts, its keys and its controller buttons are in the r
    your copy of one game at a time.
 3. Play. The built games are in the Games folder next to the launcher and also run on their own.
 
-ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the Windows release's `recomplauncher.json` asks
-for your games folder, builds the games found in it (`ZX Recomp.exe --prepare <folder>`, no window) and starts the
+ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the release's `recomplauncher.json` (Windows and Linux) asks
+for your games folder, builds the games found in it (`--prepare <folder>`, no window) and starts the
 launcher, its settings, games and records kept in Recomp Launcher's data folder.
 
 ## How it works
