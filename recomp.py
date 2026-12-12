@@ -704,6 +704,10 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_clash_repaint = {int(bool(cfg.get("clash", {}).get("repaint")))};',
            f'const int game_clash_show = {int(bool(cfg.get("clash", {}).get("show")))};',
            f'const int game_clash_solid = {int(bool(cfg.get("clash", {}).get("solid")))};',
+           # keep_bg: lit pixels with no colour of their own take the ink the fix last saw their cell given, not the
+           # screen's (Chuckie Egg: the ladders under Harry and the hens, whose cells the game turns yellow and cyan, writes
+           # left out by ignore)
+           f'const int game_clash_keep_bg = {int(bool(cfg.get("clash", {}).get("keep_bg")))};',
            f'const int game_audio = {int("audio" in cfg)};',
            f'const int game_icon_size = {cfg.get("window_icon", (0, b""))[0]};',
            'const unsigned char game_icon[] = {' + (','.join(map(str, cfg.get('window_icon', (0, b''))[1])) or '0') + '};',
@@ -733,6 +737,9 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'int game_bg_empty_cells(void) {{ return {bg["empty_cells"] if isinstance(bg.get("empty_cells"), str) else int(bool(bg.get("empty_cells")))}; }}',
            f'const int game_bg_size[2] = {{{", ".join(map(str, bg.get("size", area[2:])))}}};',
            f'void game_bg_scroll(int *x, int *y) {{ *x = (int)({scroll[0]}); *y = (int)({scroll[1]}); }}',
+           # glide = false: the picture placed at the scroll's corner at once, frame by frame (Cyclone's sea, in the
+           # map's 8-pixel steps), not gliding there (parallax)
+           f'const int game_bg_glide = {int(bg.get("glide", True))};',
            # [[backgrounds.hole]]: while when holds, the paper of these runs of pixels hides the picture
            # (1), or with from = [dx, dy] shows the picture's part that far away instead (2), or with show = true
            # shows it even where fill does not reach (3); the first wins

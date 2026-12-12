@@ -146,6 +146,12 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Monty on the Run (Gremlin Graphics, 1985): "Monty on the Run (1985)(Gremlin Graphics)" as .tzx
   (= "Monty on the Run (Europe)") or .z80, also its sides A and B, the Kixx re-release, its [a]
   .tap and most [a] dumps (not the main .tap, the [a2] .tap, one [a] .tzx nor the .scl)
+- Chuckie Egg (A'n'F Software, 1983): "Chuckie Egg (1983)(A'n'F)" as .tzx or .z80, also its [a],
+  [a2], [a3] and [a4] dumps and the Pick & Choose re-release (not the main .tap, the [a2] .z80 nor
+  the .scl)
+- Cyclone (Vortex Software, 1985): "Cyclone (1985)(Vortex)" as .tzx, .tap or .z80, also the
+  Sinclair User covertape, its [a] .tzx and [a4] .z80 (not its sides A and B nor the other [a]
+  dumps: their code differs)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -167,11 +173,11 @@ In the games
   emulators' trainers, and a few found in the games' code; each game its own, all off at start;
   Esc or B back to the menu)
 - F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on)
-- Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's and Ant Attack's jingles
-  and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
+- Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
+  Egg's tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
-  Skool Daze), on and off with F4 or in the menu
+  Skool Daze; Cyclone's sea moves with its waves), on and off with F4 or in the menu
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
   menu's Shader), F5 reload
   shaders, F3 colour clash fix (starts off; the games that have one), F4 background,
@@ -331,6 +337,16 @@ tune's notes. Q W left and right, row Y-P up, row H-Enter down, row Space-B jump
 (Sinclair joystick). Controller: stick moves, A or right trigger jumps. F3: Monty and the
 creatures in their own colours. F4: a picture behind each area (the house, the tunnel, the
 sewers, the stars, the tree stump, the road, the harbour, the hall). F7: the menu's tune on a synth.
+Chuckie Egg: S starts (once the title's text scrolls), then 1-4 players; R redefines the keys, I
+instructions. Keys: 2 up, W down, 9 left, 0 right, Z or M jump; Caps Shift + H pauses (S goes on),
+Caps Shift + A back to the title. Controller: stick or D-pad moves, A or right trigger jumps,
+START = S, Y = one player. F3: Harry and the hens in their own colours, in front of the ladders.
+F4: a picture behind each screen (a barn, a farmyard, a hen house, fields, a hay loft, haystacks,
+an orchard, a pond). F7: the opening tune and the one when Harry dies on a synth.
+Cyclone: the menu starts on 4 Kempston (1 information, 2 keyboard, 3 Interface II, 5 Protek/AGF),
+6 starts. Keys: 1 up, Q down, O left, P right, X forward, N change the view, M the map.
+Controller: stick turns, climbs and dives, A or right trigger flies forward, B changes the view,
+X the map, START = 6. F4: a painted sea with moving waves under the islands.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

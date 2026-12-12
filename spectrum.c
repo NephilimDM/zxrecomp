@@ -80,7 +80,8 @@ static int border_px = 32;
 static const char *border_name(void) { return border_px == 48 ? "full" : border_px ? "mini" : "none"; }
 static uint32_t pix[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
 static uint8_t border, keyrow[8], kempston;
-static unsigned frame_no, test_frames, trace_from, trace_to;
+unsigned frame_no;   /* z80.h: game.toml's expressions may read it */
+static unsigned test_frames, trace_from, trace_to;
 static const char *dump_path;
 /* --report (trace build): per instruction, [0] screen bytes written, [1] pixels it turned on,
  * [2] attribute writes, [3] of those, onto a cell with pixels drawn since its last attribute
@@ -494,6 +495,7 @@ void clash_buffer_clear(void) { memset(spr_work, 0, sizeof spr_work); }
 void clash_buffer_shown(void) { memcpy(spr_shown, spr_work, sizeof spr_shown); }
 static int clash_on, in_colour, paused, start_full;   /* starts with the original colours, in a window */
 static uint8_t px[192 * 256], cell_paper[768];
+static uint8_t cell_ink[768];   /* the ink each cell's last attribute write the fix saw gave it (0x80: known); [clash] keep_bg */
 static uint32_t px_batch[192 * 256], batch = 1, colour_batch;   /* batch a pixel was drawn in; 0 = coloured */
 
 static uint8_t ink_of(uint8_t at) { return (uint8_t)((at & 7) | ((at >> 3) & 8)); }
@@ -506,6 +508,7 @@ static void colour_cell(int c, uint8_t at) {
        teacher): the pixels a sprite left lit take its ink */
     int keep = !game_clash_repaint || cell_paper[c] == ((at >> 3) & 15);
     cell_paper[c] = (at >> 3) & 15;
+    cell_ink[c] = (uint8_t)(0x80 | ink_of(at));
     for (int y = y0; y < y0 + 8; y++) {
         uint8_t bits = mem[row_addr(y, col)];
         for (int i = 0; i < 8; i++) {
@@ -818,7 +821,7 @@ static void place_background(void) {   /* after drawing the frame */
     tx = (tx % sw + sw) % sw;
     ty = ty > sh - ah ? sh - ah : ty;
     if (ty < 0) ty = 0;
-    if (cur != bg_last) { bg_x = (float)tx; bg_y = (float)ty; bg_last = cur; }
+    if (cur != bg_last || !game_bg_glide) { bg_x = (float)tx; bg_y = (float)ty; bg_last = cur; }
     dx = tx - bg_x;   /* the short way round */
     if (dx > sw / 2) dx -= sw; else if (dx < -sw / 2) dx += sw;
     bg_x += dx * 0.12f;   /* most of the way in half a second */
@@ -1198,6 +1201,10 @@ static void render(void) {
                    copied and drawn ones that carry their own colour too; with [clash] hide every one (Cookie
                    hides Charlie so as he appears; Saboteur II relies on the opposite) */
                 int hid = (a & 7) == ((a >> 3) & 7);
+                /* keep_bg: a lit pixel with no colour of its own takes the ink the fix last saw the cell given (the writes
+                   ignore leaves out do not count: Chuckie Egg's ladders stay magenta in the cells it turns yellow or cyan) */
+                uint8_t ci = cell_ink[(y >> 3) * 32 + x];
+                uint32_t cink = game_clash_keep_bg && (ci & 0x80) ? palette[ci & 15] : ink;
                 if ((a & 0x80) && flash) { for (int i = 0; i < 8; i++) *out++ = (b & (0x80 >> i)) ? pap : ink; continue; }
                 if (game_clash_solid) {   /* sprite_xor sprites in front, whole: their own pixels, then their inside */
                     const uint8_t *id = px_id + y * 256 + x * 8, *cov = px_cov + y * 256 + x * 8;
@@ -1226,7 +1233,7 @@ static void render(void) {
                               ? ((q[i] & PX_BG) ? PAPER(palette[q[i] & 15]) : INKP(palette[q[i] & 15], pap))
                               : q[i] == PX_COVER ? pap : PAPER(pap))
                            : hid && (((q[i] & PX_BLIT) && !game_clash_show) || game_clash_hide) ? INKP(pap, pap)
-                           : INKP((q[i] & PX_KNOWN) ? palette[q[i] & 15] : ink, pap);
+                           : INKP((q[i] & PX_KNOWN) ? palette[q[i] & 15] : cink, pap);
                 continue;
             }
             if ((a & 0x80) && flash) { uint32_t t = ink; ink = paper; paper = t; }

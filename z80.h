@@ -58,6 +58,9 @@ int game_bg_empty_cells(void);              /* [backgrounds] empty_cells: while 
 extern const int game_bg_fill_gap;           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
 extern const int game_bg_size[2];            /* a picture's size in Spectrum pixels */
 void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */
+extern const int game_clash_keep_bg;         /* [clash] keep_bg: lit pixels with no colour of their own: the cell's ink as the fix last saw it */
+extern const int game_bg_glide;             /* [backgrounds] glide: 0, placed there at once (no parallax) */
+extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
 int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,
                                                        2 it shows the picture's pixel dx, dy away instead, 0 neither */
 extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */
