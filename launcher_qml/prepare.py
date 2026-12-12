@@ -11,15 +11,15 @@ import os
 import sys
 
 
-def output():
-    """stdout, also in the release exe, which has no console (sys.stdout None): the handle Recomp Launcher passes it,
-    else nowhere."""
-    if sys.stdout is not None:
-        return sys.stdout
+def output(err=False):
+    """stdout (err: stderr), also in the release exe, which has no console (sys.stdout None): the handle Recomp Launcher
+    passes it, else nowhere."""
+    if (sys.stderr if err else sys.stdout) is not None:
+        return sys.stderr if err else sys.stdout
     try:
         import ctypes
         import msvcrt
-        handle = ctypes.windll.kernel32.GetStdHandle(-11)   # STD_OUTPUT_HANDLE
+        handle = ctypes.windll.kernel32.GetStdHandle(-12 if err else -11)   # STD_ERROR_HANDLE, STD_OUTPUT_HANDLE
         if handle and handle != ctypes.c_void_p(-1).value:
             return open(msvcrt.open_osfhandle(handle, os.O_WRONLY), 'w', encoding='utf-8', buffering=1)
     except (OSError, ValueError, ImportError, AttributeError):   # (Linux: no msvcrt, no windll)
