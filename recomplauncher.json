@@ -22,5 +22,45 @@
     "program": ["ZX Recomp.exe", "ZX Recomp"],
     "env": { "ZXRECOMP_DATA": "{data}" }
   },
-  "saves": ["{data}/settings.json", "{data}/Games/*.hiscore", "{data}/Games/*.ini"]
+  "saves": ["{data}/settings.json", "{data}/Games/*.hiscore", "{data}/Games/*.ini"],
+  "games": [
+    { "id": "alien8", "name": "Alien 8", "args": ["--game", "alien8"] },
+    { "id": "antattack", "name": "Ant Attack", "args": ["--game", "antattack"] },
+    { "id": "aticatac", "name": "Atic Atac", "args": ["--game", "aticatac"] },
+    { "id": "backtoskool", "name": "Back to Skool", "args": ["--game", "backtoskool"] },
+    { "id": "brucelee", "name": "Bruce Lee", "args": ["--game", "brucelee"] },
+    { "id": "cookie", "name": "Cookie", "args": ["--game", "cookie"] },
+    { "id": "decathlonday1", "name": "Daley Thompson's Decathlon: Day 1", "args": ["--game", "decathlonday1"] },
+    { "id": "decathlonday2", "name": "Daley Thompson's Decathlon: Day 2", "args": ["--game", "decathlonday2"] },
+    { "id": "firelord", "name": "Firelord", "args": ["--game", "firelord"] },
+    { "id": "frankiegoestohol", "name": "Frankie Goes to Hollywood", "args": ["--game", "frankiegoestohol"] },
+    { "id": "headoverheels", "name": "Head over Heels", "args": ["--game", "headoverheels"] },
+    { "id": "horacegoesskiing", "name": "Horace Goes Skiing", "args": ["--game", "horacegoesskiing"] },
+    { "id": "hungryhorace", "name": "Hungry Horace", "args": ["--game", "hungryhorace"] },
+    { "id": "ikplus", "name": "IK+", "args": ["--game", "ikplus"] },
+    { "id": "jetsetwilly", "name": "Jet Set Willy", "args": ["--game", "jetsetwilly"] },
+    { "id": "jetpac", "name": "Jetpac", "args": ["--game", "jetpac"] },
+    { "id": "knightlore", "name": "Knight Lore", "args": ["--game", "knightlore"] },
+    { "id": "lunarjetman", "name": "Lunar Jetman", "args": ["--game", "lunarjetman"] },
+    { "id": "manicminer", "name": "Manic Miner", "args": ["--game", "manicminer"] },
+    { "id": "mikie", "name": "Mikie", "args": ["--game", "mikie"] },
+    { "id": "montyontherun", "name": "Monty on the Run", "args": ["--game", "montyontherun"] },
+    { "id": "pentagram", "name": "Pentagram", "args": ["--game", "pentagram"] },
+    { "id": "pssst", "name": "Pssst", "args": ["--game", "pssst"] },
+    { "id": "pyjamarama", "name": "Pyjamarama", "args": ["--game", "pyjamarama"] },
+    { "id": "saboteur", "name": "Saboteur!", "args": ["--game", "saboteur"] },
+    { "id": "saboteurii", "name": "Saboteur II", "args": ["--game", "saboteurii"] },
+    { "id": "sabrewulf", "name": "Sabre Wulf", "args": ["--game", "sabrewulf"] },
+    { "id": "scubadive", "name": "Scuba Dive", "args": ["--game", "scubadive"] },
+    { "id": "skooldaze", "name": "Skool Daze", "args": ["--game", "skooldaze"] },
+    { "id": "thegreatescape", "name": "The Great Escape", "args": ["--game", "thegreatescape"] },
+    { "id": "thetrapdoor", "name": "The Trap Door", "args": ["--game", "thetrapdoor"] },
+    { "id": "thewayoftheexplo", "name": "The Way of the Exploding Fist", "args": ["--game", "thewayoftheexplo"] },
+    { "id": "underwurlde", "name": "Underwurlde", "args": ["--game", "underwurlde"] },
+    { "id": "zombiezombie", "name": "Zombie Zombie", "args": ["--game", "zombiezombie"] }
+  ],
+  "exit_codes": {
+    "2": "This version of ZX Recomp doesn't have this game.",
+    "3": "ZX Recomp hasn't built this game yet: no copy of it was found in your games folder. Put your tape or snapshot of it there, then choose the folder again in Easy Setup."
+  }
 }
