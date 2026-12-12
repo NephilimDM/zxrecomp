@@ -142,7 +142,8 @@ def main():
     if arg('--shot') or arg('--moves'):   # tests run by themselves: silent
         b.music_ok = False
     if '--dry' not in sys.argv:   # the games an update changed built again, then the files added since the last time
-        QTimer.singleShot(1000, b.app.update_games)   # (as the Tk launcher did) looked for (tests: never); no panel
+        QTimer.singleShot(1000, b.start_update)   # (as the Tk launcher did) looked for (tests: never); the update
+                                                  # under the waiting panel, the search after it on the bottom line
     if arg('--shot') or arg('--moves'):
         check(engine.rootObjects()[0], b, arg('--moves'), arg('--shot'))
     sys.exit(app.exec())

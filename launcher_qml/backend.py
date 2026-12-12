@@ -586,8 +586,18 @@ class Backend(QObject):
         self._wait, self._wait_note = kind, '' if busy else (self.app.scan_note or 'Nothing to do.')
         self.waitChanged.emit()
 
+    @Slot()
+    def start_update(self):
+        """At start: the games an update changed built again under the waiting panel (the user, 2026-12-12: the bottom
+        line ran over the shelf's names, hard to read), then how it went and OK; the search for new games after it
+        stays on the bottom line, as before."""
+        self.app.update_games()
+        if self.app.updating:
+            self._wait, self._wait_note = 'update', ''
+            self.waitChanged.emit()
+
     @Property(str, notify=waitChanged)
-    def wait(self):   # '' none, 'scan', 'rebuild'
+    def wait(self):   # '' none, 'scan', 'rebuild', 'update'
         return self._wait
 
     @Property(str, notify=waitChanged)
@@ -678,7 +688,8 @@ class Backend(QObject):
                 app.rebuilding, app.scan_note = False, s
                 if app.updating:
                     app.updating, app.scan_note = False, s.replace('Built', 'Updated', 1).replace(' again', ' to this version', 1)
-                self.waited(s)
+                if self._wait in ('rebuild', 'update'):
+                    self.waited(app.scan_note)
                 if app.scan_after:   # the start's update done: now the search for games not built yet
                     app.scan_after = False
                     app.scan(quiet=True)
@@ -686,7 +697,8 @@ class Backend(QObject):
                 app.scanning = False
                 app.scan_note, app.settings['rejects'] = s
                 app.save_settings()
-                self.waited(app.scan_note)
+                if self._wait == 'scan':   # not the update's panel, still showing how that went
+                    self.waited(app.scan_note)
             elif kind == 'done':
                 app.busy.pop(name, None)
                 if s:
