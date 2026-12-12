@@ -801,7 +801,8 @@ static void place_background(void) {   /* after drawing the frame */
     int qx0 = game_bg_paper[0] + BORDER, qy0 = game_bg_paper[1] + BORDER;   /* the paper part, in frame pixels */
     int qx1 = qx0 + game_bg_paper[2], qy1 = qy0 + game_bg_paper[3];
     int sw = game_bg_size[0], sh = game_bg_size[1], cur = bg_on ? game_background() : -1, tx, ty;
-    int hires = gl_ok && video_background_hires(), tmask, cx0, cy0, cx1, cy1, npatch = 0;
+    int hires = gl_ok && video_background_hires(), tmask, cx0, cy0, cx1, cy1, npatch = 0, cells;
+    static uint8_t plain[24][32];   /* empty_cells: the cells of one transparent colour this frame */
     const Background *b;
     VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
     float dx;
@@ -879,11 +880,26 @@ static void place_background(void) {   /* after drawing the frame */
         bg_reach = reach;
     } else
         bg_reach = NULL;
+    if ((cells = game_bg_empty_cells()))   /* empty_cells: only a cell of one colour, ink or paper (nothing drawn in it:
+                                              Saboteur II fills its tunnels' rock with black ink), of a transparent one */
+        for (int cy = 0; cy < 24; cy++)
+            for (int cx = 0; cx < 32; cx++) {
+                const uint32_t *q = &pix[(BORDER + cy * 8) * SW + BORDER + cx * 8];
+                uint32_t c0 = q[0] | 0xFF000000;
+                int one = 1, t = 0;
+                for (int r = 0; r < 8 && one; r++)
+                    for (int c = 0; c < 8 && one; c++)
+                        one = (q[r * SW + c] | 0xFF000000) == c0;
+                for (int c = 0; one && c < 8; c++) t |= (tmask >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8]);
+                plain[cy][cx] = (uint8_t)(one && t);
+            }
     for (int y = cy0; y < cy1; y++)
         for (int x = cx0; x < cx1; x++) {
             uint32_t *p = &pix[y * SW + x];
             int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192;
-            int show = bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
+            int show = cells ? !in_border && x >= qx0 && x < qx1 && y >= qy0 && y < qy1
+                                   && plain[(y - BORDER) >> 3][(x - BORDER) >> 3]
+                             : bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
             int hole = show && !in_border ? game_bg_hole(x - BORDER, y - BORDER, &hx, &hy) : 0;
             if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3) show = 0;   /* 3: shows anyway */
             if (show) {

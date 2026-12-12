@@ -727,6 +727,10 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_fill = {int(bool(bg.get("fill")))};',
            # fill = n (a number, not true): openings of n pixels or less between the drawing's lines stop it too
            f'const int game_bg_fill_gap = {0 if isinstance(bg.get("fill"), bool) else int(bg.get("fill", 0))};',
+           # empty_cells: true, or a C expression: while it holds, only the screen's 8 x 8 cells of one transparent colour,
+           # ink or paper (nothing drawn in them), show it (Saboteur II's tunnels: their rock is black ink on blue paper;
+           # not the black between a wall's bricks nor a sprite on it)
+           f'int game_bg_empty_cells(void) {{ return {bg["empty_cells"] if isinstance(bg.get("empty_cells"), str) else int(bool(bg.get("empty_cells")))}; }}',
            f'const int game_bg_size[2] = {{{", ".join(map(str, bg.get("size", area[2:])))}}};',
            f'void game_bg_scroll(int *x, int *y) {{ *x = (int)({scroll[0]}); *y = (int)({scroll[1]}); }}',
            # [[backgrounds.hole]]: while when holds, the paper of these runs of pixels hides the picture

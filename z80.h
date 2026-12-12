@@ -54,6 +54,7 @@ extern const int game_bg_paper[4];           /* where paper of the transparent c
 int game_bg_ink(int x, int y);                /* [backgrounds] ink: ink of the transparent colours shows it too (there) */
 extern const int game_bg_border;             /* [backgrounds] border: the border inside the window shows it, whatever its colour */
 extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */
+int game_bg_empty_cells(void);              /* [backgrounds] empty_cells: while it holds, only the 8 x 8 cells of one transparent colour show it (Saboteur II's tunnels) */
 extern const int game_bg_fill_gap;           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
 extern const int game_bg_size[2];            /* a picture's size in Spectrum pixels */
 void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */
