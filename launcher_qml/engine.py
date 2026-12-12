@@ -89,6 +89,7 @@ class Engine:
         self.scanning, self.scan_note, self.rebuilding = False, '', False   # the search: running, how the last went
         self.scan_done, self.scan_total, self.scan_current = 0, 0, None   # its games checked, of, and the one tried
         self.updating = self.scan_after = False   # a rebuild of the games an update changed; then the search
+        self.scan_quiet = False   # the search going on is the one at start (scan(quiet=True))
 
     # ---- settings ----
     def load_settings(self):
@@ -313,7 +314,7 @@ class Engine:
         if not todo:
             self.scan_note = '' if quiet else 'Every supported game is already built: nothing to look for.'
             return
-        self.scanning, self.scan_note = True, 'Looking for your games...'
+        self.scanning, self.scan_note, self.scan_quiet = True, 'Looking for your games...', quiet
         self.scan_done, self.scan_total, self.scan_current = 0, len(todo), None
         rejects = json.loads(json.dumps(self.settings.get('rejects', {})))
         unpack = os.path.join(os.path.dirname(self.settings_file), 'From zip files')

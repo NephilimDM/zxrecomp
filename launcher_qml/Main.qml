@@ -868,7 +868,7 @@ Window {
                     x: 48; y: 48; width: 1004
                     spacing: 34
                     ZxText { text: backend.wait === "rebuild" ? "Building every game again"
-                                   : backend.wait === "update" ? "Updating the games to this version" : "Looking for your games"; px: 4 }
+                                   : backend.wait === "update" ? "Updating your games" : "Looking for your games"; px: 4 }
                     Rectangle {   // its count, or a stretch going round without one
                         visible: backend.waitNote === ""
                         width: parent.width; height: 10; radius: 5; color: line
@@ -885,7 +885,8 @@ Window {
                     }
                     ZxText {   // what it is doing, then how it went
                         text: backend.waitNote !== "" ? backend.waitNote   // the title says what it is: not again here
-                              : backend.status.replace(/^(Looking for your games|Building every game again|Updating the games to this version): /, "")
+                              : backend.wait === "update" ? backend.status   // the update, then the search: each says what it is
+                              : backend.status.replace(/^(Looking for your games|Building every game again): /, "")
                         wrap: 1004; px: 2.5
                         color: backend.waitNote !== "" ? textColour : dim
                     }

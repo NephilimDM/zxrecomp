@@ -205,6 +205,7 @@ class Backend(QObject):
         self.walker, self.sprites = Walker(1920, 1080), {}   # the chosen game's character; (game, scale) -> Sprite
         self._status, self._progress, self._open, self.pictures, self.pic_version = '', -2, '', None, {}
         self._wait, self._wait_note, self._note = '', '', ('', 0.0)   # _note: the last search's note, since when
+        self._wait_first = ''   # the start's update: how it went, while the search after it goes on under its panel
         self.update_games()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
@@ -589,8 +590,9 @@ class Backend(QObject):
     @Slot()
     def start_update(self):
         """At start: the games an update changed built again under the waiting panel (the user, 2026-12-12: the bottom
-        line ran over the shelf's names, hard to read), then how it went and OK; the search for new games after it
-        stays on the bottom line, as before."""
+        line ran over the shelf's names, hard to read), then the search for new games after it under the same panel ("in
+        un'unica passata"), then how both went and one OK. Without an update the search at start stays quiet until it
+        tries a file (take_messages' check opens the panel then)."""
         self.app.update_games()
         if self.app.updating:
             self._wait, self._wait_note = 'update', ''
@@ -606,7 +608,7 @@ class Backend(QObject):
 
     @Slot()
     def waitOk(self):   # OK: the panel goes, and its note with it (not again on the bottom line)
-        self._wait, self._wait_note, self.app.scan_note = '', '', ''
+        self._wait, self._wait_note, self._wait_first, self.app.scan_note = '', '', '', ''
         self.update_status()
         self.waitChanged.emit()
 
@@ -658,6 +660,9 @@ class Backend(QObject):
                 line = s.split('\n')[0][:90]
                 app.busy[name] = 'Loading the tape...' if line.startswith('Writing ') else line
             elif kind == 'check':
+                if app.scanning and app.scan_quiet and not self._wait:   # the search at start builds something: under
+                    self._wait, self._wait_note = 'scan', ''              # the panel too, not on the bottom line
+                    self.waitChanged.emit()
                 app.busy[name] = 'Trying ' + s
                 app.scan_current = name
                 app.gs(name).pop('error', None)
@@ -688,17 +693,24 @@ class Backend(QObject):
                 app.rebuilding, app.scan_note = False, s
                 if app.updating:
                     app.updating, app.scan_note = False, s.replace('Built', 'Updated', 1).replace(' again', ' to this version', 1)
-                if self._wait in ('rebuild', 'update'):
-                    self.waited(app.scan_note)
+                note = app.scan_note
                 if app.scan_after:   # the start's update done: now the search for games not built yet
                     app.scan_after = False
                     app.scan(quiet=True)
+                if self._wait == 'update' and app.scanning:   # the search goes on under the same panel: one OK at the end
+                    self._wait_first = note
+                elif self._wait in ('rebuild', 'update'):
+                    self.waited(note)
             elif kind == 'scan_end':
                 app.scanning = False
                 app.scan_note, app.settings['rejects'] = s
                 app.save_settings()
-                if self._wait == 'scan':   # not the update's panel, still showing how that went
+                if self._wait == 'scan':
                     self.waited(app.scan_note)
+                elif self._wait == 'update':   # the update, then the search: how both went (a search that found nothing
+                    found = '' if app.scan_note.startswith('No new supported game') else app.scan_note   # not said)
+                    self.waited(' '.join(n for n in (self._wait_first, found) if n) or app.scan_note)
+                    self._wait_first = ''
             elif kind == 'done':
                 app.busy.pop(name, None)
                 if s:
