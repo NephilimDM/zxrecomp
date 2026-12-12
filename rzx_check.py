@@ -3,7 +3,7 @@
 www.rzxarchive.co.uk), most of them played to the end, named in game.toml:
 
     [verify]
-    rzx = ["<folder>/mikie.rzx"]
+    rzx = ["<folder>/mikie.rzx"]   # or "<folder>/saboteur2.zip#sabot2_8.rzx": a recording in a zip
     rzx_ignore = [[0xC000, 0xC4D2]]   # [first, last]: run there by the recording, never by our build
 
     python -P rzx_check.py [<game>...] [--who <addr>]
@@ -45,6 +45,26 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'third_party', 'python'))
 from skoolkit import rzxinfo, rzxplay  # noqa: E402
 from skoolkit.snapshot import Snapshot  # noqa: E402
+
+
+def recording(path):
+    """game.toml's name for a recording -> a file: "<zip>#<member>" (RZX Archive's zips hold some, with their
+    snapshot) is unpacked, its files flattened, into build/rzx-cache/<zip's name>/ once."""
+    if '#' not in path:
+        return path
+    import zipfile
+    zpath, member = path.split('#', 1)
+    folder = os.path.join(ROOT, 'build', 'rzx-cache', os.path.splitext(os.path.basename(zpath))[0])
+    out = os.path.join(folder, os.path.basename(member))
+    if not os.path.exists(out):
+        os.makedirs(folder, exist_ok=True)
+        with zipfile.ZipFile(zpath) as z:
+            for info in z.infolist():
+                name = os.path.basename(info.filename)
+                if name and not info.is_dir():
+                    with z.open(info) as src, open(os.path.join(folder, name), 'wb') as dst:
+                        dst.write(src.read())
+    return out
 
 
 def quiet(f, args):
@@ -133,6 +153,7 @@ def check(game, tmp):
     mem = open(os.path.join(ROOT, 'build', game, 'memory.bin'), 'rb').read()
     other = cfg.get('verify', {}).get('rzx_other', [])
     for rzx in cfg.get('verify', {}).get('rzx', []) + other:
+        rzx = recording(rzx)
         info, opts = options(rzx)
         mp, start = os.path.join(tmp, 'run.map'), os.path.join(tmp, 'start.z80')
         for f in (mp, start):
@@ -267,6 +288,7 @@ def rewrites(game, rzx, snapshot):
 def who(game, target, tmp):
     cfg = tomllib.load(open(os.path.join(ROOT, 'games', game, 'game.toml'), 'rb'))
     for rzx in cfg.get('verify', {}).get('rzx', []):
+        rzx = recording(rzx)
         opts = options(rzx)[1]
         mp = os.path.join(tmp, 'who.map')
 
