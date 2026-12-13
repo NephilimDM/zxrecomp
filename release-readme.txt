@@ -177,9 +177,9 @@ In the games
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
   Egg's tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
-- Stereo (off at first, in the menu or the launcher's options; 27 games): the sounds from
+- Stereo (off at first, in the menu or the launcher's options; 28 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 25 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 26 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie). The music stays in the middle. Not in the games whose player
   is always in the middle of the screen, nor in IK+ (its sound is the 128K's AY chip)
