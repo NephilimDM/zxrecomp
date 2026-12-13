@@ -565,7 +565,9 @@ Window {
             id: shelf
             property bool jump: false   // the next move goes round an end: no glide
             visible: win.mode === "shelf"
-            x: 96; y: 704; width: 1728; height: 168
+            // 7 cards exactly (7 * 248 - 24): at the list's end chosenX is then its last position, not 16 past it,
+            // which a ListView puts back inside (the names' row did: 16 off under the last cards)
+            x: 96; y: 704; width: 1712; height: 168
             orientation: ListView.Horizontal
             spacing: 24
             interactive: false
@@ -580,6 +582,24 @@ Window {
             // the list sent again (a game ended: its time played) puts a ListView back at its start, the binding not
             // evaluated again: the cursor stood over another card (the user, 2026-12-06; private/scripts/qml_shelf_reset.py)
             onModelChanged: { jump = true; contentX = Qt.binding(() => chosenX); Qt.callLater(() => { jump = false }) }
+            // any other move of its own (the user, 2026-12-13: opened on Jetpac by --select, the real window showed the
+            // shelf at its start, the cursor over Back to Skool; offscreen never): once the shelf rests, back on the
+            // chosen game, at once
+            onContentXChanged: settle.restart()
+            Timer {
+                id: settle
+                interval: 250
+                onTriggered: {
+                    if (Math.abs(shelf.contentX - shelf.chosenX) > 0.5) {
+                        shelf.jump = true
+                        shelf.contentX = Qt.binding(() => shelf.chosenX)
+                        Qt.callLater(() => { shelf.jump = false })
+                    }
+                    if (Math.abs(names.contentX - shelf.contentX) > 0.5)   // the names' the same
+                        names.contentX = Qt.binding(() => shelf.contentX)
+                }
+            }
+            Component.onCompleted: settle.restart()
             reuseItems: true
             delegate: Item {   // its picture rounded already (image://zx/thumb): no effect per card
                 required property var modelData
@@ -640,6 +660,7 @@ Window {
             }
         }
         ListView {   // every card's name under it, over the cursor's light (the chosen one's bright)
+            id: names
             visible: win.mode === "shelf"
             x: shelf.x; y: shelf.y + 168 + 14; width: shelf.width; height: 80
             orientation: ListView.Horizontal
@@ -649,6 +670,7 @@ Window {
             reuseItems: true
             contentX: shelf.contentX
             onModelChanged: contentX = Qt.binding(() => shelf.contentX)   // as the shelf's: back at its start otherwise
+            onContentXChanged: settle.restart()
             delegate: Item {
                 required property var modelData
                 required property int index
