@@ -197,6 +197,7 @@ class Backend(QObject):
         self.by_name = {g['name']: g for g in self.app.games}
         self.covers, self.entries = {}, {}   # entries: a game's card for QML, made again only when it changes
         self._filter, self._games = 0, []
+        self._start, self._no_withs = 0, False   # --select: the game the shelf opens on; the games with what set aside
         self.proc, self.playing_title = None, ''
         self.pad, self.held, self.next_repeat, self.wait_release = Pad(core), set(), {}, False
         self.video, self.video_image, self.video_failed, self.video_want = None, None, set(), None
@@ -252,7 +253,23 @@ class Backend(QObject):
         return key if key in dict(SORTS) else 'title'
 
     def withs(self):   # the Tk may have chosen more than one: all of them are kept
-        return [k for k in self.app.view()['with'] if k in dict(WITHS)]
+        return [] if self._no_withs else [k for k in self.app.view()['with'] if k in dict(WITHS)]
+
+    def choose(self, name):
+        """--select: the shelf opened on this game (its tile in Recomp Launcher, recomplauncher.json's games): Ready to
+        play if it is built, else Not built yet (A: the player's copy); the games with what set aside if they hide it
+        (this time only: the setting kept). Its index, which the window starts on (startIndex)."""
+        g = self.by_name.get(name)
+        if not g:   # a game this version has not got: the shelf as always
+            return
+        self._filter = 0 if self.app.ready(g) else 2
+        self._no_withs = not all(g.get(k) for k in self.withs())
+        self.update_games()
+        self._start = next((i for i, e in enumerate(self._games) if e['name'] == name), 0)
+
+    @Property(int, constant=True)
+    def startIndex(self):
+        return self._start
 
     @Property('QVariantList', notify=gamesChanged)
     def pills(self):
@@ -279,6 +296,7 @@ class Backend(QObject):
             keys = [''] + [k for k, _ in WITHS]
             now = self.withs()
             v['with'] = [k for k in [keys[(keys.index(now[0] if now else '') + step) % len(keys)]] if k]
+            self._no_withs = False
         if which:
             self.app.save_settings()
         self.update_games()

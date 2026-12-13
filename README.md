@@ -70,7 +70,8 @@ The releases each game accepts, its keys and its controller buttons are in the r
 ZX Recomp also works with [Recomp Launcher](https://recomplauncher.com): the release's `recomplauncher.json` (Windows and Linux) asks
 for your games folder, builds the games found in it (`--prepare <folder>`, no window) and starts the
 launcher, its settings, games and records kept in Recomp Launcher's data folder. It also lists the games, each a
-game of its own in Recomp Launcher that starts straight away (`--game <id>`, no window).
+game of its own in Recomp Launcher whose Play opens the launcher on that game (`--select <id>`), its options and
+cheats there as always.
 
 ## How it works
 

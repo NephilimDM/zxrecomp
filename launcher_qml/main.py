@@ -2,12 +2,13 @@
 window drawn on the graphics card (QML, Main.qml) for a controller, the keyboard or the mouse, the launcher's logic
 behind it (backend.py, engine.py, launcher.py). The Tk launcher it replaced is gone (the user, 2026-12-04).
 
-    python -s -P launcher_qml/main.py [--window] [--dry] [--shot FILE] [--moves KEYS]
+    python -s -P launcher_qml/main.py [--window] [--dry] [--shot FILE] [--moves KEYS] [--select ID]
     python -s -P launcher_qml/main.py --prepare FOLDER
     python -s -P launcher_qml/main.py --game ID
 
 --prepare FOLDER: Recomp Launcher's setup step (recomplauncher.json, prepare.py), no window: the games in FOLDER built;
---game ID: Recomp Launcher's Play of one game (recomplauncher.json's games), no window: that game started (play_game);
+--select ID: Recomp Launcher's Play of one game (recomplauncher.json's games): the window opened on that game;
+--game ID: that game started at once (play_game), no window (recomplauncher.json uses --select: the menu's options);
 --shot FILE: after the moves (or a second), the window's own picture saved to FILE, then out (checks of the layout);
 --dry: the settings changed but never saved (tests); --games DIR: the built games' folder (tests);
 --moves KEYS: presses made by themselves, one every 0.3 s (e.g. "right,right,rb,left"; "wait": none), the time between the frames
@@ -27,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [os.path.join(ROOT, 'third_party', 'python')] * (os.name == 'nt') + [ROOT, HERE]
 
-# --game: Recomp Launcher's names for the games (recomplauncher.json's games, its ids: kept as players have them) that are
+# --select, --game: Recomp Launcher's names for the games (recomplauncher.json's games, its ids: kept as players have them) that are
 # not the recipes' own; the recipes' names are taken as well
 GAME_IDS = {'decathlonday1': 'decathlon-day1', 'decathlonday2': 'decathlon-day2', 'thewayoftheexplo': 'explodingfist',
             'frankiegoestohol': 'frankie', 'thegreatescape': 'greatescape', 'horacegoesskiing': 'horaceskiing',
@@ -158,6 +159,8 @@ def main():
     if '--dry' in sys.argv:   # tests: settings changed in memory only, never written
         backend.Engine.save_settings = lambda self: None
     b = backend.Backend()
+    if arg('--select'):   # Recomp Launcher's tile of one game: the shelf on it (Main.qml's sel starts at startIndex)
+        b.choose(GAME_IDS.get(arg('--select'), arg('--select')))
     engine = QQmlApplicationEngine()
     pictures = backend.Pictures(b)
     b.pictures = pictures

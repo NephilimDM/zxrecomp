@@ -62,7 +62,7 @@ Recomp Launcher
 ZX Recomp can be installed and started from Recomp Launcher (recomplauncher.com): recomplauncher.json, next to
 ZX Recomp.exe, tells it what to ask for (the folder with your games), how to build them (ZX Recomp.exe --prepare
 <folder>: the same search as the menu's, without a window) and how to start the launcher. It lists the games too,
-each started straight away when played there (--game <id>, without the launcher's window). Started that way, the
+each a game of its own there whose Play opens the launcher on that game (--select <id>). Started that way, the
 settings, the built games and their records are kept in Recomp Launcher's data folder for ZX Recomp.
 
 Supported games and releases

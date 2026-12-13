@@ -22,7 +22,7 @@ Window {
     readonly property color nameColour: "#6c6c74"
     readonly property string face: "Segoe UI"
 
-    property int sel: 0
+    property int sel: backend.startIndex   // 0; --select: its game's (Recomp Launcher's tile of it)
     property int filterSel: 0
     // back from a game: a key still held from it (Down to reach its menu's Quit) goes on repeating here; those
     // repeats, and any key in the first moments, do nothing (they changed the filters: the user, 2026-12-04)
