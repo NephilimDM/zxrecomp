@@ -28,7 +28,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [os.path.join(ROOT, 'third_party', 'python')] * (os.name == 'nt') + [ROOT, HERE]
 
 # --game: Recomp Launcher's names for the games (recomplauncher.json's games, its ids: kept as players have them) that are
-# not the recipes' own; the recipes' names are taken as well, and ids made of their titles (chuckieegg)
+# not the recipes' own; the recipes' names are taken as well
 GAME_IDS = {'decathlonday1': 'decathlon-day1', 'decathlonday2': 'decathlon-day2', 'thewayoftheexplo': 'explodingfist',
             'frankiegoestohol': 'frankie', 'thegreatescape': 'greatescape', 'horacegoesskiing': 'horaceskiing',
             'saboteurii': 'saboteur2', 'thetrapdoor': 'trapdoor'}
@@ -44,9 +44,6 @@ def play_game(game_id):
     err = prepare.output(err=True)
     name = GAME_IDS.get(game_id, game_id)
     known = {g['name']: g for g in core.recipes()}
-    if name not in known:   # an id made as recomplauncher.com makes them: the title's letters and digits, 16 at most
-        name = next((n for n, g in known.items() if ''.join(filter(str.isalnum, g['title'].lower()))[:16] == game_id),
-                    name)
     if name not in known:
         ids = {v: k for k, v in GAME_IDS.items()}
         print(f'--game: ZX Recomp has no game "{game_id}". Its games: {", ".join(sorted(ids.get(n, n) for n in known))}',
