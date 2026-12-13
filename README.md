@@ -12,7 +12,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
   Batocera or RetroBat gamelist, if your games have one), each game's character walking along the bottom
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
-- Stereo: the synth's voices and drums spread left and right, and in some games the sounds from where they happen on the screen (off at first)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 26 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
 - Controllers through SDL 3, with rumble when you lose a life or take a blow (in 30 games)
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
