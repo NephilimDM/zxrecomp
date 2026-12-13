@@ -97,6 +97,7 @@ uint32_t rzx_end;           /* the R count at which the recording's frame ends (
 int contention = 1;         /* the ULA's contention (z80.h): --no-contention turns it off (verify.py's Simulator) */
 uint8_t ct_delay[FRAME_T + 256];
 uint64_t rzx_t0;
+static uint64_t rzx_f0;   /* a replay: the T-state the frame that ends started at (border_map) */
 static void ct_init(void) {   /* SkoolKit's DELAYS_48K: on the screen's 192 lines, 16 times in their first 128 T-states,
                                  waits of 6 5 4 3 2 1 0 0 from T-state 14335 */
     for (int row = 64; row < 256; row++)
@@ -485,9 +486,32 @@ uint8_t io_in(uint16_t port) {
         if (!(port & (0x100 << r))) v &= keyrow[r];
     return v | 0xE0;
 }
+/* ---- the border through the frame (the user, 2026-12-13: as a real Spectrum's): each change of its colour with its
+ * T-state, as SkoolKit's rzxplay logs it (the OUT's T-state + 1, in steps of 4); at a frame's end border_map() makes the
+ * frame's colour for every 4 T-states of each line (bmap: from x 0, 20 T-states before the frame's first T-state, as
+ * SkoolKit's screen.py draws it; the screen's first line is line 64, its first pixel at x 24), which render() draws */
+#define MAXB 4096
+static int64_t bev_t[MAXB];
+static uint8_t bev_c[MAXB], bev_c0;   /* bev_c0: the colour at the log's start */
+static int nbev;
+static uint8_t bmap[312][56];
+static void border_map(void) {   /* frame_end: the frame that ended */
+    int64_t f0 = rzx_on ? (int64_t)rzx_f0 : (int64_t)next_int - 2 * FRAME_T, f1 = rzx_on ? (int64_t)rzx_t0 : f0 + FRAME_T;
+    int e = 0, k = 0;
+    uint8_t c = bev_c0;
+    for (int b = 0; b < 312 * 56; b++) {
+        while (e < nbev && (bev_t[e] - f0 < 0 ? 0 : ((bev_t[e] - f0) >> 2) + 5) <= b) c = bev_c[e++];
+        bmap[b / 56][b % 56] = c;
+    }
+    while (k < nbev && bev_t[k] < f1) bev_c0 = bev_c[k++];   /* the next frame's changes stay */
+    memmove(bev_t, bev_t + k, (nbev - k) * sizeof *bev_t);
+    memmove(bev_c, bev_c + k, (nbev - k) * sizeof *bev_c);
+    nbev -= k;
+}
 void io_out(uint16_t port, uint8_t v) {
     uint8_t s = (v >> 4) & 1;
     if (port & 1) return;
+    if ((v & 7) != border && nbev < MAXB) { bev_t[nbev] = (int64_t)T + 1; bev_c[nbev++] = v & 7; }
     border = v & 7;
     if ((audio_mute || audio_muting) && instrument) return;   /* played on the instrument instead */
     if (s != speaker && nev < MAXEV) {
@@ -1223,10 +1247,13 @@ static int menu_hit(int fx, int fy) {   /* the item under frame pixel fx, fy (it
    white sprites behind): paper for the background too */
 #define INKP(c, p) ((c) == (p) ? PAPER(p) : (c))
 static void render(void) {
-    uint32_t bc = PAPER(palette[border]);
     int flash = (frame_no >> 4) & 1, fix = clash_on && game_clash;
     int buffered = fix && clash_buffer && game_clash_buffer_when();
-    for (int i = 0; i < SW * SH; i++) pix[i] = bc;
+    for (int y = 0; y < SH; y++) {   /* the border as the frame had it, line by line (border_map) */
+        const uint8_t *m = bmap[y - BORDER + 64];
+        uint32_t *o = pix + y * SW;
+        for (int x = 0; x < SW; x++) o[x] = PAPER(palette[m[(48 + x - BORDER) >> 3]]);
+    }
     for (int y = 0; y < 192; y++) {
         const uint8_t *row = mem + 0x4000 + ((y & 0xC0) << 5) + ((y & 7) << 8) + ((y & 0x38) << 2);
         const uint8_t *att = mem + 0x5800 + (y >> 3) * 32;
@@ -1942,6 +1969,7 @@ static int state_load(int slot) {
     rI = h.b[0]; R7 = h.b[1]; IFF = h.b[2]; IM = h.b[3];
     Rc = h.rc; T = h.t; next_int = h.next;
     nev = 0; nnotes = 0;   /* the sound of before: gone (a note or two) */
+    nbev = 0; bev_c0 = border; memset(bmap, border, sizeof bmap);   /* the border: the state's */
     memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
     bg_last = -1;   /* the background goes where the state's is at once, no glide */
     return 1;
@@ -1969,6 +1997,7 @@ static void wav_header(void) {
     fwrite(h, sizeof h, 1, wav_out);
 }
 void frame_end(void) {
+    border_map();
     frame_no++;
     cheats_apply(-1);   /* the game may write those bytes back (a new game) */
     hiscore_frame();
@@ -2086,6 +2115,7 @@ static void load_rzx(const char *path) {
     rzx_pos = 65536 + 33;
     rzx_on = 1;
     rzx_t0 = T - T % FRAME_T;   /* rzxplay starts from the recording's T-state in its frame */
+    rzx_f0 = rzx_t0;
     int fc = rzx_next();
     if (fc < 0) { fprintf(stderr, "--rzx %s: no frames\n", path); exit(1); }
     rzx_end = Rc + (uint32_t)fc;
@@ -2098,6 +2128,7 @@ int rzx_irq(uint16_t ret) {
         exit(1);
     }
     int taken = 0;
+    rzx_f0 = rzx_t0;
     rzx_t0 = T;   /* rzxplay: T-states from 0 at each frame, the interrupt's then counted in it */
     if (IFF) {   /* before the frame's end, as rzxplay's state when it stops (--dump then matches rzx_state.py's) */
         push(ret); Rc++; IFF = 0; taken = 1;
@@ -2211,6 +2242,7 @@ int main(int argc, char **argv) {
         atexit(hiscore_flush);
         if (!game_hiscore_hook) hiscore_restore();   /* else at restore_at, after the game's own clear */
     }
+    bev_c0 = border; memset(bmap, border, sizeof bmap);   /* the border's log starts from the game's first colour */
     if (!loaded) {   /* a state has its own */
         next_int = T / FRAME_T * FRAME_T;
         if (T >= next_int + INT_LEN) next_int += FRAME_T;
