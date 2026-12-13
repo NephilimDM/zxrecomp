@@ -104,6 +104,25 @@ extern int state_req;   /* save states: 1 save, 2 load, done at the frame's end 
 int state_do(uint16_t ret);
 extern uint32_t rzx_end;   /* LD R,A (Mikie): a replay's frame still ends after its fetches, as rzxplay counts them */
 
+/* ---- the ULA's contention (the user, 2026-12-13: timing as a real Spectrum's): while the ULA reads the screen the CPU
+ * waits when it puts an address in $4000-$7FFF on the bus, or a port by its rule, as SkoolKit's CMIOSimulator models it.
+ * recomp.py's ct_code adds up an instruction's waits at its start, from contention_table.py's bus cycles: CTB (CTB2 with
+ * a path taken) ... CTE, with CTA an address worked out at run time, CTK one that always waits, CTN one that never does */
+extern int contention;       /* 1; 0 with --no-contention (verify.py against SkoolKit's Simulator) */
+extern uint8_t ct_delay[];   /* the wait at each T-state of the frame (0 outside the screen's lines) */
+extern uint64_t rzx_t0;      /* a replay: the T-state its frame started at */
+static inline uint32_t ct_time(void) { return rzx_on ? (uint32_t)(T - rzx_t0) : (uint32_t)(T % FRAME_T); }
+#define CTB uint32_t d_ = 0; { uint32_t ct_ = ct_time(); if (contention && ct_ - 14313u < 42932u) {   /* 14312 < t < 57245 */
+#define CTB2 uint32_t d_ = 0, d2_ = 0; { uint32_t ct_ = ct_time(); if (contention && ct_ - 14313u < 42932u) {
+#define CTD(d) { uint8_t x_ = ct_delay[ct_]; d += x_; ct_ += x_; }
+#define CTA(d, a, n) { if (((uint16_t)(a) & 0xC000) == 0x4000) CTD(d) ct_ += (n); }
+#define CTK(d, n) { CTD(d) ct_ += (n); }
+#define CTN(n) ct_ += (n);
+#define CTIO(d, p) { uint16_t p_ = (uint16_t)(p); int c_ = (p_ & 0xC000) == 0x4000; \
+    if (p_ & 1) { if (c_) { CTK(d, 1) CTK(d, 1) CTK(d, 1) CTK(d, 1) } else ct_ += 4; } \
+    else { if (c_) CTK(d, 1) else ct_ += 1; CTK(d, 3) } }   /* bit 0 clear: the ULA's port, which always waits */
+#define CTE } }
+
 #define rA af.b.h
 #define rF af.b.l
 #define rB bc.b.h

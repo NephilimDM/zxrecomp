@@ -94,6 +94,15 @@ static const char *shot_prefix;
 static FILE *test_in;
 int rzx_on;                 /* --rzx: a recording replayed (load_rzx, rzx_irq, io_in) */
 uint32_t rzx_end;           /* the R count at which the recording's frame ends (LD R,A moves it with R) */
+int contention = 1;         /* the ULA's contention (z80.h): --no-contention turns it off (verify.py's Simulator) */
+uint8_t ct_delay[FRAME_T + 256];
+uint64_t rzx_t0;
+static void ct_init(void) {   /* SkoolKit's DELAYS_48K: on the screen's 192 lines, 16 times in their first 128 T-states,
+                                 waits of 6 5 4 3 2 1 0 0 from T-state 14335 */
+    for (int row = 64; row < 256; row++)
+        for (int i = 0; i < 16; i++)
+            for (int k = 0; k < 6; k++) ct_delay[row * 224 - 1 + i * 8 + k] = (uint8_t)(6 - k);
+}
 static uint8_t *rzx_data;
 static long rzx_len, rzx_pos, rzx_in, rzx_in_end;
 static uint32_t rzx_frame;
@@ -2076,6 +2085,7 @@ static void load_rzx(const char *path) {
     set_state(rzx_data);
     rzx_pos = 65536 + 33;
     rzx_on = 1;
+    rzx_t0 = T - T % FRAME_T;   /* rzxplay starts from the recording's T-state in its frame */
     int fc = rzx_next();
     if (fc < 0) { fprintf(stderr, "--rzx %s: no frames\n", path); exit(1); }
     rzx_end = Rc + (uint32_t)fc;
@@ -2088,6 +2098,7 @@ int rzx_irq(uint16_t ret) {
         exit(1);
     }
     int taken = 0;
+    rzx_t0 = T;   /* rzxplay: T-states from 0 at each frame, the interrupt's then counted in it */
     if (IFF) {   /* before the frame's end, as rzxplay's state when it stops (--dump then matches rzx_state.py's) */
         push(ret); Rc++; IFF = 0; taken = 1;
         if (IM == 2) { pc = rd16((uint16_t)(rI << 8 | 0xFF)); T += 19; } else { pc = 0x38; T += 13; }
@@ -2105,6 +2116,7 @@ int rzx_irq(uint16_t ret) {
 
 int main(int argc, char **argv) {
     int check_shaders = 0, border_arg = -1, given = 0, load_slot = 0, loaded = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8, --stereo 16 */
+    ct_init();
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
@@ -2140,6 +2152,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--clash")) clash_on = 1, given |= 1;   /* start with the colour clash fix on */
         else if (!strcmp(argv[i], "--fullscreen")) start_full = 1, given |= 2;
         else if (!strcmp(argv[i], "--bg")) bg_on = 1, given |= 4;   /* start with the background on */
+        else if (!strcmp(argv[i], "--no-contention")) contention = 0;   /* tests: verify.py against SkoolKit's Simulator */
         else if (!strcmp(argv[i], "--stereo")) stereo = 1, given |= 16;   /* start with Stereo on (--wav: tests) */
         else if (!strcmp(argv[i], "--bezel") && i + 1 < argc) bezel_file = argv[++i];   /* a frame at full screen (QOI) */
         else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) cheat_on[atoi(argv[++i]) & 7] = 1;   /* cheat N (0-7) on */

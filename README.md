@@ -10,6 +10,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 
 - A full-screen launcher for a controller, the keyboard or the mouse: the games' screens, facts and videos (from a
   Batocera or RetroBat gamelist, if your games have one), each game's character walking along the bottom
+- The real 48K's timing, the screen's memory contention included: the games run and slow down as on the original
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
 - Stereo: the sounds from where they happen on the screen, on the beeper too (in 26 games), and the synth's voices and drums spread left and right (off at first)

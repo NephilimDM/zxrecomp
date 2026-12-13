@@ -31,6 +31,9 @@ from skoolkit import skool2bin, sna2skool, tap2sna
 from skoolkit import SkoolKitError
 from skoolkit.snapshot import Z80, Snapshot
 
+sys.path.insert(1, os.path.dirname(os.path.abspath(__file__)))   # run with -P: its own folder for contention_table
+from contention_table import PATTERNS as CT_PATTERNS  # noqa: E402  (make_contention.py: each instruction's bus addresses)
+
 ROM48 = os.path.join(os.path.dirname(skoolkit.__file__), 'resources', '48.rom')
 ISR = 0x0038
 # SkoolKit's simulator starts from these unless the game says otherwise (simutils.get_registers)
@@ -102,7 +105,7 @@ class Ins:
 
     def __init__(self, size, body, t, rinc, flow=('seq',)):
         self.size, self.body, self.t, self.rinc, self.flow = size, body, t, rinc, flow
-        self.ops, self.writes = set(), set()
+        self.ops, self.writes, self.ct = set(), set(), ''
 
 
 def rel(nxt, d):
@@ -121,6 +124,7 @@ def index_addr(cx, xy, off):
 
 def decode(cx):
     op = cx.byte(0)
+    key = (op, cx.byte(1)) if op in (0xCB, 0xED) else (op,)
     if op == 0xCB:
         ins = dec_cb(cx)
     elif op == 0xED:
@@ -131,14 +135,66 @@ def decode(cx):
             raise Unsupported('chained prefixes')
         try:
             ins = dec_xycb(cx, xy) if cx.byte(1) == 0xCB else dec_main(cx, 1, xy)
+            key = (op, 0xCB, cx.byte(3)) if cx.byte(1) == 0xCB else (op, cx.byte(1))
         except Unsupported as e:   # a prefix before an instruction it does not change: on its own, 4 T-states
             if str(e) != 'prefix without effect':   # doing nothing (cheats make them: Pssst's DD 00)
                 raise
             ins = Ins(1, '', 4, 1)
     else:
         ins = dec_main(cx, 0, None)
+    ins.ct = ct_code(cx, key, ins)
     ins.ops, ins.writes = cx.ops, cx.writes
     return ins
+
+
+def ct_addr(cx, key, tok):
+    """C text (or a constant) for one address of contention_table.py's patterns."""
+    if tok.startswith('pc+'):
+        return (cx.a + int(tok[3:])) & 0xFFFF
+    if tok.startswith('nn+'):
+        nn, k = cx.imm(1 if len(key) == 1 else 2, 2), int(tok[3:])
+        return (nn + k) & 0xFFFF if isinstance(nn, int) else f'(uint16_t)({nn} + {k})'
+    if tok in ('ix+d', 'iy+d'):
+        return index_addr(cx, 'rIX' if tok == 'ix+d' else 'rIY', 2)
+    if tok == 'ir':
+        return '(uint16_t)(rI << 8 | R_VALUE)'
+    reg, k = {'hl': 'rHL', 'de': 'rDE', 'bc': 'rBC', 'sp': 'sp'}[tok[:2]], int(tok[2:])
+    return reg if k == 0 else f'(uint16_t)({reg} {"+" if k > 0 else "-"} {abs(k)})'
+
+
+def ct_code(cx, key, ins):
+    """The ULA's contention (z80.h CTB, the user 2026-12-13: timing as a real Spectrum's): C that adds up the waits of
+    the instruction's bus cycles in d_ (its path not taken) and d2_ (the cycles its path taken adds), at its start, as
+    SkoolKit's CMIOSimulator does. '' when none of its addresses or ports can wait."""
+    base, taken = CT_PATTERNS[key]
+    f = ins.flow
+    extra = f[2] if f[0] in ('rep', 'jpc', 'call', 'ret') else 0
+    if sum(n for _, n in base) != ins.t or sum(n for _, n in taken) != (extra if taken else 0):
+        raise Unsupported(f'contention_table.py and the decoder disagree on the T-states of {bytes(key).hex()}')
+    port = None
+    if any(tok == 'io' for tok, _ in base):   # OUTI's port is B less one; IN A,(n)'s and OUT (n),A's A and n
+        port = ('(uint16_t)(rBC - 256)' if key[0] == 0xED and key[1] in (0xA3, 0xAB, 0xB3, 0xBB) else 'rBC'
+                if key[0] == 0xED else f'(uint16_t)(rA << 8 | {cv(cx.imm(1))})')
+    can_wait = False
+
+    def cycles(pat, d):
+        nonlocal can_wait
+        out = []
+        for tok, n in pat:
+            x = None if tok == 'io' else ct_addr(cx, key, tok)
+            if x is None:
+                out.append(f'CTIO({d}, {port})')
+            elif isinstance(x, int):
+                out.append(f'CTK({d}, {n})' if 0x4000 <= x < 0x8000 else f'CTN({n})')
+            else:
+                out.append(f'CTA({d}, {x}, {n})')
+            can_wait = can_wait or not (isinstance(x, int) and not 0x4000 <= x < 0x8000)
+        return out
+
+    code = cycles(base, 'd_') + cycles(taken, 'd2_')
+    if not can_wait:
+        return ''
+    return ('CTB2 ' if taken else 'CTB ') + ' '.join(code) + ' CTE'
 
 
 def dec_main(cx, p, xy):
@@ -448,12 +504,23 @@ def go(tgt):
 
 def c_code(a, ins):
     """C statements for one instruction; returns (code, falls_through)."""
+    code, falls = c_code_t(a, ins)
+    if ins.ct:   # the contention's waits (ct_code), in a block of their own: d_ and d2_
+        code = '{ ' + code + ' }'
+    return code, falls
+
+
+def c_code_t(a, ins):
     nxt = (a + ins.size) & 0xFFFF
     s = f'Rc += {ins.rinc}; T += {ins.t};'
+    if ins.ct:
+        s = f'{ins.ct} T += d_; {s}'
     if ins.body:
         s += ' ' + ins.body
     f = ins.flow
     kind = f[0]
+    if 'CTB2' in ins.ct:   # the path taken's waits
+        f = f[:2] + (f'd2_ + {f[2]}',) + f[3:]
     chk_next = f' CHK({h4(ALIAS.get(nxt, nxt))});'
     if kind == 'seq':
         return s + chk_next, True
@@ -467,7 +534,7 @@ def c_code(a, ins):
     if kind == 'rep':
         return f'{s} if ({f[1]}) {{ T += {f[2]}; {go(a)} }}' + chk_next, True
     if kind == 'jpc':
-        extra = f'T += {f[2]}; ' if f[2] else ''
+        extra = f'T += {f[2]}; ' if f[2] != 0 else ''
         return f'{s} if ({f[1]}) {{ {extra}{go(f[3])} }}' + chk_next, True
     if kind == 'call':
         inner = f'push({h4(nxt)}); {go(f[3])}'

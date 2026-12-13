@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Checks a translated game against SkoolKit's Z80 simulator.
 
-    python -P verify.py <game> [--frames 300] [--seed 1]
+    python -P verify.py <game> [--frames 300] [--seed 1] [--no-contention]
 
-Runs build/<game>/<game>-test.exe and the simulator from the same memory image with
+Runs build/<game>/<game>-test.exe and the simulator (CMIOSimulator: the ULA's memory and I/O contention, as the game;
+with --no-contention the plain Simulator and the game's --no-contention) from the same memory image with
 the same scripted key presses, and compares RAM (CRC) and registers at the end of
 every frame. On a mismatch it traces both through the first bad frame and prints the
 first instruction where they differ (needs: .\\build.ps1 <game> -Trace).
@@ -18,6 +19,8 @@ import tomllib
 import zlib
 
 from skoolkit.simulator import Simulator
+from skoolkit.cmiosimulator import CMIOSimulator
+from skoolkit.simtables import BIT
 from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC, T, IFF
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -89,12 +92,27 @@ def regs_line(r):
             f'{r[H] * 256 + r[L]:04x} {r[IXh] * 256 + r[IXl]:04x} {r[IYh] * 256 + r[IYl]:04x} {r[SP]:04x}')
 
 
-def reference(mem, cfg, start, frames, keys, trace=None):
+def plain_bit_hl(sim):
+    """CMIOSimulator takes bits 3 and 5 of F after BIT n,(HL) from MEMPTR, which z80.h does not keep (as the plain
+    Simulator): those two bits as the plain Simulator gives them, its waits CMIOSimulator's (Back to Skool's ROM
+    keyboard scan pushes them, 2026-12-13)."""
+    r, m = sim.registers, sim.memory
+    for b in range(8):
+        def func(f0=sim.after_CB[0x46 + 8 * b], b=b):
+            c, v = r[F] % 2, m[r[L] + 256 * r[H]]
+            f0()
+            r[F] = BIT[c][b][v]
+        sim.after_CB[0x46 + 8 * b] = func
+
+
+def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator):
     """Simulator.run(interrupts=True), unrolled so we can stop at every frame."""
     regs = dict(start['registers'])
     regs['PC'] = start['start']
     st = start['state']
-    sim = Simulator(mem, regs, {'im': st.get('im', 1), 'iff': st.get('iff', 0), 'tstates': st.get('tstates', 0)})
+    sim = sim_cls(mem, regs, {'im': st.get('im', 1), 'iff': st.get('iff', 0), 'tstates': st.get('tstates', 0)})
+    if sim_cls is CMIOSimulator:
+        plain_bit_hl(sim)
     ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
     sim.set_tracer(ports)
     r, m, ops = sim.registers, sim.memory, sim.opcodes
@@ -119,8 +137,8 @@ def reference(mem, cfg, start, frames, keys, trace=None):
     return lines, tr
 
 
-def run_exe(exe, frames, keyfile, trace=None):
-    args = [exe, '--test', str(frames), '--input', keyfile]
+def run_exe(exe, frames, keyfile, trace=None, extra=()):
+    args = [exe, '--test', str(frames), '--input', keyfile, *extra]
     if trace:
         args += ['--trace', str(trace[0]), str(trace[1])]
     res = subprocess.run(args, capture_output=True, text=True)
@@ -135,7 +153,9 @@ def main():
     ap.add_argument('game')
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--no-contention', action='store_true', help='both without the ULA\'s contention')
     a = ap.parse_args()
+    sim_cls, extra = (Simulator, ('--no-contention',)) if a.no_contention else (CMIOSimulator, ())
     out = os.path.join(ROOT, 'build', a.game)
     with open(os.path.join(ROOT, 'games', a.game, 'game.toml'), 'rb') as f:
         cfg = tomllib.load(f)
@@ -149,8 +169,8 @@ def main():
     with open(keyfile, 'wb') as f:
         f.write(b''.join(keys))
 
-    got, _ = run_exe(os.path.join(out, f'{a.game}-test.exe'), a.frames, keyfile)
-    want, _ = reference(bytearray(image), cfg, start, a.frames, keys)
+    got, _ = run_exe(os.path.join(out, f'{a.game}-test.exe'), a.frames, keyfile, extra=extra)
+    want, _ = reference(bytearray(image), cfg, start, a.frames, keys, sim_cls=sim_cls)
     bad = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), None)
     if bad is None and len(got) == len(want):
         print(f'OK: {len(want)} frames identical (RAM CRC, registers, T-states)')
@@ -162,8 +182,8 @@ def main():
     if not os.path.exists(exe):
         sys.exit(f'for the instruction trace build with: .\\build.ps1 {a.game} -Trace')
     span = (bad, bad + 1)
-    _, tg = run_exe(exe, bad + 1, keyfile, span)
-    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span)
+    _, tg = run_exe(exe, bad + 1, keyfile, span, extra)
+    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span, sim_cls)
     for i, (g, w) in enumerate(zip(tg, tw)):
         if g != w:
             print('     pc   af   bc   de   hl   ix   iy   sp  T')

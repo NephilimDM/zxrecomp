@@ -160,6 +160,8 @@ knows and, if none matches, says so instead of building a broken game.
 
 In the games
 ------------
+- The real 48K's timing, the screen's memory contention included: the games run and slow down
+  as on the original
 - PC keys match the Spectrum's (Shift = CAPS SHIFT, left Ctrl = SYMBOL SHIFT)
 - Joystick: a game controller (Xbox, PlayStation, Switch, 8BitDo and the others SDL knows; A
   is the bottom button whatever its label), or arrows + right Ctrl
