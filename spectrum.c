@@ -179,11 +179,11 @@ static const char *const instr_names[INSTRUMENTS] = { "beeper", "piano", "synth"
 static int instrument;
 /* the Stereo option (the game's menu, its ini, the launcher; off at first: one speaker, as the Spectrum's): the voices
  * of one [audio] notes entry spread across and the drums placed as on a record, the beeper in the middle; the user,
- * 2026-12-13: 60% of the way to each side */
+ * 2026-12-13: 60% of the way to each side, then 70% for everything, then the beeper 80% and the synth 70% */
 static int stereo;
-#define STEREO_WIDTH 0.6   /* the voices and the drums */
-#define PAN_WIDTH 0.8      /* the sounds placed where they happen ([audio] pan): at the screen's edge the far side at a fifth
-                              (the user, 2026-12-13: at 60% Jet Set Willy's beeper "non mi sembra stereo"; then "80%") */
+#define STEREO_WIDTH 0.7   /* the synth: its voices, its drums and the effects it draws placed ([audio] pan) */
+#define BEEPER_WIDTH 0.8   /* the beeper's sounds placed where they happen ([audio] pan): at the screen's edge the far side
+                              at a fifth (the user: on the beeper the stereo is heard less, the music on the same speaker) */
 static double side(double g, int c) {   /* g -1 left .. 1 right, already widened: channel c's share, the far side quieter,
                                            none louder */
     return c ? (g < 0 ? 1 + g : 1) : (g > 0 ? 1 - g : 1);
@@ -193,7 +193,7 @@ static void pan_add(double *m, double s, double g) { m[0] += s * side(g, 0); m[1
  * beeper's edges keep it while they come close together; a new sound after a pause of PAN_GAP with no pan of its own
  * (the music) is in the middle; an effect drawn within PAN_GAP of it takes it too */
 #define PAN_GAP 175000   /* 50 ms in T-states */
-#define PAN_GLIDE 0.0045 /* a change of place eased over about 5 ms: no click */
+#define PAN_GLIDE 0.0045 /* a change of place while the speaker is up eased over about 5 ms: no click */
 static double pan_cur;
 static int64_t pan_t = -PAN_GAP, edge_t = -PAN_GAP;
 void audio_pan(double place) { pan_cur = place < -1 ? -1 : place > 1 ? 1 : place; pan_t = (int64_t)T; }
@@ -252,7 +252,7 @@ static void sfx_event(const Note *n) {
         if (sfx[i].kind == SFX_RUMBLE && n->t < sfx[i].end + HOLD) {
             sfx[i].end = n->t + HOLD;
             sfx[i].param = n->hz;
-            if (n->placed) sfx[i].place = n->pan * PAN_WIDTH;
+            if (n->placed) sfx[i].place = n->pan * STEREO_WIDTH;
             return;
         }
     for (int i = 0; i < NSFX && !s; i++)
@@ -266,7 +266,7 @@ static void sfx_event(const Note *n) {
     s->start = n->t;
     s->end = n->t + HOLD;
     s->param = n->hz;
-    s->place = n->placed ? n->pan * PAN_WIDTH : sfx_place(n->sfx) * STEREO_WIDTH;   /* widened */
+    s->place = n->placed ? n->pan * STEREO_WIDTH : sfx_place(n->sfx) * STEREO_WIDTH;   /* widened */
     s->rnd = 0x9E3779B9u ^ (uint32_t)n->t;
 }
 static double noise(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return (*r >> 8) / 8388608.0 - 1; }
@@ -974,24 +974,27 @@ static void place_background(void) {   /* after drawing the frame */
  * Written into the frame with the ROM font, so they go through the shaders like the game. */
 static int help_on, menu_on, menu_sel;
 static int help_dry;   /* help_text only counts the rows it needs */
+#define FW 7   /* a letter: the ROM's 8x8 less its blank first row and its blank column (the user: smaller, more rows) */
 static void text_at(int x, int y, const char *s, int n, uint32_t colour) {   /* n characters from pixel x, y */
     for (int i = 0; i < n; i++) {
-        const uint8_t *g = mem + 0x3D00 + ((s[i] < 32 || s[i] > 126 ? '?' : s[i]) - 32) * 8;
-        uint32_t *p = pix + y * SW + x + i * 8;
-        for (int r = 0; r < 8; r++, p += SW)
-            for (int b = 0; b < 8; b++)
-                if (g[r] & (0x80 >> b)) p[b] = colour;
+        const uint8_t *g = mem + 0x3D00 + ((s[i] < 32 || s[i] > 126 ? '?' : s[i]) - 32) * 8 + 1;
+        uint32_t *p = pix + y * SW + x + i * FW;
+        int left = 1;   /* the first column is blank, but T, Y and _ start there (their last is blank) */
+        for (int r = 0; r < FW; r++) if (g[r] & 0x80) left = 0;
+        for (int r = 0; r < FW; r++, p += SW)
+            for (int b = 0; b < FW; b++)
+                if (g[r] & (0x80 >> (b + left))) p[b] = colour;
     }
 }
 static void help_line(int *row, const char *s, uint32_t colour) {   /* the frame's width, wrapped at spaces */
-    int cols = (SW - 16) / 8;
+    int cols = (SW - 8) / FW;
     for (int indent = 0; *s && (help_dry || *row < SH / 8); indent = 2, ++*row) {
         int n = (int)strlen(s), max = cols - indent;
         if (n > max) {
             for (n = max; n > 0 && s[n] != ' '; n--) {}
             if (!n) n = max;
         }
-        if (!help_dry) text_at(8 + indent * 8, *row * 8, s, n, colour);
+        if (!help_dry) text_at(4 + indent * FW, *row * 8, s, n, colour);
         for (s += n; *s == ' '; s++) {}
     }
 }
@@ -1158,11 +1161,12 @@ static const char *menu_value(int i) {
          : i >= M_CHEAT ? (cheat_on[i - M_CHEAT] ? "on" : "off") : NULL;
 }
 static int menu_y[M_ITEMS], menu_vx[M_ITEMS];   /* where draw_menu put each item and its "<", for the mouse */
-static void draw_menu(void) {   /* 30 columns in the middle of the frame (it fits with no border), items 12 pixels apart */
-    const int w = 30 * 8, x0 = (SW - w) / 2, fit = (SH - 44) / 12;
+#define MCOLS ((SW - 10) / FW)   /* the menu's columns: the frame's width, border too (the user: less margin at the sides) */
+static void draw_menu(void) {   /* MCOLS columns in the middle of the frame, items 9 pixels apart */
+    const int w = MCOLS * FW, x0 = (SW - w) / 2, fit = (SH - 24) / 9;
     const char *keys = menu_page == 2 ? "Enter/A: choose   Esc/B: cancel" : "Enter/A: OK   Esc/B: back";
     const char *title = menu_page == 2 ? "Shader" : menu_page ? "Cheats" : game_title;
-    int n = 0, at = 0, first = 0, k = 0, y, len = (int)strlen(title) < 30 ? (int)strlen(title) : 30;
+    int n = 0, at = 0, first = 0, k = 0, y, len = (int)strlen(title) < MCOLS ? (int)strlen(title) : MCOLS;
     for (int i = 0; i < M_ITEMS; i++)
         if (menu_has(i)) { if (i == menu_sel) at = n; n++; }
     if (n > fit) {   /* more than the frame holds (many shaders): the rows round the cursor */
@@ -1170,37 +1174,37 @@ static void draw_menu(void) {   /* 30 columns in the middle of the frame (it fit
         n = fit;
     }
     for (int i = 0; i < SW * SH; i++) pix[i] = 0xFF000000 | (pix[i] >> 3 & 0x1F1F1F);   /* the game, faint */
-    y = (SH - n * 12 - 44) / 2;
-    text_at((SW - len * 8) / 2, y, title, len, palette[14]);
-    y += 22;
+    y = (SH - n * 9 - 24) / 2;
+    text_at((SW - len * FW) / 2, y, title, len, palette[14]);
+    y += 14;
     for (int i = 0; i < M_ITEMS; i++) {
         const char *v;
         int name, sel = i == menu_sel;
         menu_y[i] = -100;
         menu_vx[i] = SW;
         if (!menu_has(i) || k++ < first || k > first + n) continue;
-        name = (int)strlen(menu_name(i)) < 30 ? (int)strlen(menu_name(i)) : 30;
+        name = (int)strlen(menu_name(i)) < MCOLS ? (int)strlen(menu_name(i)) : MCOLS;
         menu_y[i] = y;
         v = menu_value(i);
         if (sel)
-            for (int r = y - 2; r < y + 10; r++)
+            for (int r = y - 1; r < y + 8; r++)
                 for (int x = x0 - 4; x < x0 + w + 4; x++) pix[r * SW + x] = palette[1];
         text_at(x0, y, menu_name(i), name, palette[sel ? 15 : 7]);
         if (v) {   /* on the right; < > round the one to change (not a shader: Enter takes it) */
-            char val[40];
-            int arrows = sel && i < M_SHADE, room = 30 - name - 1 - (arrows ? 4 : 0);
+            char val[64];   /* room is at most MCOLS (48 with the full border) less a column */
+            int arrows = sel && i < M_SHADE, room = MCOLS - name - 1 - (arrows ? 4 : 0);
             len = room > 0 ? sprintf(val, arrows ? "< %.*s >" : "%.*s", room, v) : 0;
-            text_at(x0 + w - len * 8, y, val, len, palette[sel ? 14 : 13]);
-            if (arrows) menu_vx[i] = x0 + w - len * 8;
+            text_at(x0 + w - len * FW, y, val, len, palette[sel ? 14 : 13]);
+            if (arrows) menu_vx[i] = x0 + w - len * FW;
         }
-        y += 12;
+        y += 9;
     }
-    text_at((SW - (int)strlen(keys) * 8) / 2, y + 10, keys, (int)strlen(keys), palette[7]);
+    text_at((SW - (int)strlen(keys) * FW) / 2, y + 3, keys, (int)strlen(keys), palette[7]);
 }
 static int menu_hit(int fx, int fy) {   /* the item under frame pixel fx, fy (its bar); -1: none */
-    int x0 = (SW - 30 * 8) / 2;
-    for (int i = 0; i < M_ITEMS && fx >= x0 - 4 && fx < x0 + 30 * 8 + 4; i++)
-        if (fy >= menu_y[i] - 2 && fy < menu_y[i] + 10) return i;
+    int x0 = (SW - MCOLS * FW) / 2;
+    for (int i = 0; i < M_ITEMS && fx >= x0 - 4 && fx < x0 + MCOLS * FW + 4; i++)
+        if (fy >= menu_y[i] - 1 && fy < menu_y[i] + 8) return i;
     return -1;
 }
 
@@ -1286,8 +1290,8 @@ static void render(void) {
     if (help_on || menu_on) { bg_view.img = NULL; if (help_on) draw_help(); else draw_menu(); }
     else if (frame_no < toast_until) {   /* a dark band across the top, the line in the middle */
         int len = (int)strlen(toast);
-        for (int i = 0; i < SW * 12; i++) pix[i] = 0xFF000000 | (pix[i] >> 2 & 0x3F3F3F);
-        text_at((SW - len * 8) / 2, 2, toast, len, palette[15]);
+        for (int i = 0; i < SW * 11; i++) pix[i] = 0xFF000000 | (pix[i] >> 2 & 0x3F3F3F);
+        text_at((SW - len * FW) / 2, 2, toast, len, palette[15]);
     }
 }
 /* ---- the bezel (--bezel FILE: the launcher's Bezel option, a Bezel Project frame made a QOI): round the picture at
@@ -1492,7 +1496,7 @@ static void on_event(const SDL_Event *e) {
             frame_point(click ? e->button.x : e->motion.x, click ? e->button.y : e->motion.y, &fx, &fy);
             if ((i = menu_hit(fx, fy)) >= 0) {
                 menu_sel = i;
-                if (click) menu_act(fx >= menu_vx[i] && fx < menu_vx[i] + 16 ? -1 : 0);
+                if (click) menu_act(fx >= menu_vx[i] && fx < menu_vx[i] + 2 * FW ? -1 : 0);
             }
         }
         return;
@@ -1781,8 +1785,10 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
             bpan = ev_p[e];
             lev = ev_v[e++];
         }
-        bpan_s += (bpan - bpan_s) * PAN_GLIDE;
         if (lev) on += s1 - t;
+        if (on) bpan_s += (bpan - bpan_s) * PAN_GLIDE;   /* the speaker up: eased, no click */
+        else bpan_s = bpan;   /* down all the sample: silent, so at once (Jet Set Willy's jump, 1-8 ms between the beeper
+                                 music's notes in the middle, never got to its place eased; the user: "non funziona") */
         for (; n < nnotes && notes[n].t < s1; n++) {
             if (notes[n].sfx) sfx_event(&notes[n]);
             else voice_event(&notes[n]);
@@ -1809,7 +1815,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
                 break;
             }
             x = (double)on * VOLUME / (s1 - s0);
-            x = (stereo ? x * side(bpan_s * PAN_WIDTH, c) : x) + m[c] * MUSIC_VOLUME;
+            x = (stereo ? x * side(bpan_s * BEEPER_WIDTH, c) : x) + m[c] * MUSIC_VOLUME;
             dc_y[c] = x - dc_x[c] + 0.998 * dc_y[c];   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a */
             dc_x[c] = x;                               /* beeper left high fades to 0, so no click where the sound device */
             x = dc_y[c];                               /* runs dry */
@@ -2140,6 +2146,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--hiscore")) hs_test = 1;   /* [hiscore] in a test run too (its .hiscore next to the exe) */
         else if (!strcmp(argv[i], "--menu") && i + 1 < argc) {   /* --shot: the menu on item N (the cheats' page from M_BACK) */
             menu_on = 1; menu_sel = atoi(argv[++i]); menu_page = menu_sel >= M_SHADE ? 2 : menu_sel >= M_BACK;
+            help_on = menu_sel == M_KEYS;   /* on Keys and controller: its page (F1) */
         }
         else if (!strcmp(argv[i], "--border") && i + 1 < argc && border_from(argv[i + 1]) >= 0)
             border_arg = border_from(argv[++i]);   /* full, mini, none (else zxrecomp.ini, else mini) */
