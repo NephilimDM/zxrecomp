@@ -28,6 +28,9 @@ class Pad:
         d.SDL_GetGamepadAxis.restype = ctypes.c_int16
         # the launcher's window is Qt's, not SDL's: read always, its presses taken only while it is in front (backend.poll)
         d.SDL_SetHint(b'SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS', b'1')
+        # SIGTERM and SIGINT left alone: SDL's own made them a quit event nobody reads, and the launcher stayed on
+        # Linux when asked to close (a logout, kill; 2026-12-13, in the VM); main.py's handler quits it instead
+        d.SDL_SetHint(b'SDL_NO_SIGNAL_HANDLERS', b'1')
         if d.SDL_Init(SDL_INIT_GAMEPAD):
             d.SDL_SetJoystickEventsEnabled(False)   # nobody reads SDL's events here: held() updates them itself
             d.SDL_SetGamepadEventsEnabled(False)

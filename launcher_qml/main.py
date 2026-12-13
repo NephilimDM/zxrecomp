@@ -17,6 +17,7 @@ The project's folder and third_party/python (PySide6, Pillow, SkoolKit) come fir
 (Windows: those are Windows builds; Linux takes its Python's own, private/scripts/linux_deps.sh py)."""
 import multiprocessing
 import os
+import signal
 import sys
 import time
 
@@ -148,6 +149,9 @@ def desktop_entry(launcher):
 def main():
     os.environ['PYINSTALLER_SUPPRESS_SPLASH_SCREEN'] = '1'   # the long jobs' processes (this exe again): no splash
     app = QGuiApplication(sys.argv)
+    # asked to close (SIGTERM: a logout, Recomp Launcher, kill): closed as from the menu, the time played counted
+    # (atexit); run at the next Python code, the backend's poll every 16 ms
+    signal.signal(signal.SIGTERM, lambda *_: app.quit())
     app.setApplicationName('ZX Recomp')
     app.setDesktopFileName('zxrecomp')   # Linux: Wayland's app id, zxrecomp.desktop's (desktop_entry): the dock's icon
     import launcher
