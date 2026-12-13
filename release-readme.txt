@@ -177,12 +177,12 @@ In the games
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
   Egg's tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
-- Stereo (off at first, in the menu or the launcher's options): with the music on the synth,
-  its voices and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie,
-  Saboteur II, The Trap Door, Zombie Zombie); the sounds from where they happen on the screen,
-  on the beeper too (Chuckie Egg: Harry's steps and jumps; Jetpac: the laser, the thrusters and
-  the aliens' explosions; The Way of the Exploding Fist: each blow where it lands). The music
-  stays in the middle
+- Stereo (off at first, in the menu or the launcher's options; 27 games): the sounds from
+  where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
+  enemies' deaths, a blow where it lands; 25 games), and with the music on the synth its voices
+  and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
+  The Trap Door, Zombie Zombie). The music stays in the middle. Not in the games whose player
+  is always in the middle of the screen, nor in IK+ (its sound is the 128K's AY chip)
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
   Skool Daze; Cyclone's sea moves with its waves), on and off with F4 or in the menu
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
