@@ -311,6 +311,8 @@ class Backend(QObject):
             out.append(['Background', 'on' if app.opt(g, 'bg') else 'off'])
         if g.get('audio'):
             out.append(['Music', app.opt(g, 'music')])
+        if g.get('stereo'):
+            out.append(['Stereo', 'on' if app.opt(g, 'stereo') else 'off'])
         out.append(['Border', app.opt(g, 'border')])
         if app.opt(g, 'bezel'):   # off for most: shown only when on
             out.append(['Bezel', 'on' if os.path.exists(app.bezel_file(g)) else 'on (not downloaded yet)'])

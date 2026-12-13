@@ -165,7 +165,7 @@ In the games
   is the bottom button whatever its label), or arrows + right Ctrl
 - Esc, or BACK + START on the controller: the menu (the game waits; START and BACK alone act
   when you let go of them, so opening the menu never pauses the game). Shader, colour clash
-  fix, background, music, rumble (the controller shakes when you lose a life, take a blow...;
+  fix, background, music, stereo, rumble (the controller shakes when you lose a life, take a blow...;
   on until you turn it off), border, full screen, the bezel (when the launcher gave the game
   one: its Bezel option), keys and controller, quit. Arrows or d-pad
   to choose and change, Enter or A, Esc or B back to the game. Mouse: right click opens
@@ -177,6 +177,9 @@ In the games
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
   Egg's tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
+- Stereo (off at first, in the menu or the launcher's options): with the music on the synth,
+  its voices and drums spread left and right, the beeper in the middle. In Bruce Lee, The
+  Great Escape, Manic Miner, Mikie, Saboteur II, The Trap Door and Zombie Zombie
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
   Skool Daze; Cyclone's sea moves with its waves), on and off with F4 or in the menu
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the

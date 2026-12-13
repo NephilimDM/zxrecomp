@@ -114,6 +114,7 @@ def recipes():
             out.append({'name': name, 'title': cfg.get('title', name), 'about': cfg.get('about', {}),
                         'editions': [edition_name(e) for e in editions(name)],
                         'clash': 'clash' in cfg, 'audio': 'audio' in cfg, 'backgrounds': 'backgrounds' in cfg,
+                        'stereo': recomp.stereo_of(cfg.get('audio', {})),
                         'cheats': [c['name'] for c in cfg.get('cheat', [])], 'walk': cfg.get('walk')})
     return sorted(out, key=lambda r: r['title'].lower())
 

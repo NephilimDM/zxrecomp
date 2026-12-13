@@ -66,6 +66,8 @@ int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at t
 extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */
 extern const unsigned char game_icon[];      /* game.ico in the exe); 0: none */
 extern const int game_audio;                 /* 1: game.toml has [audio] (F7: the music on an instrument) */
+extern const int game_stereo;                /* 1: the Stereo option does something (recomp.stereo_of) */
+extern const float game_voice_pan[4];        /* each voice's place, -1 left to 1 right (recomp.stereo_pans) */
 extern uint8_t audio_mute;                   /* while an [audio] mute instruction runs */
 void audio_note(int voice, double hz, double len, int legato);   /* [audio.notes]: len in T-states */
 void audio_sfx(int kind, double param);      /* [audio.effects]: 1 laser, 2 explosion, 3 big explosion, 4 rumble */

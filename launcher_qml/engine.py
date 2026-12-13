@@ -29,7 +29,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # the sourc
 SCREEN_SOURCES = ('https://zxinfo.dk/media', 'https://worldofspectrum.org')   # the same /pub/sinclair paths on both
 # what every game starts with (the menu changes them; a game's options, for that game alone)
 DEFAULTS = {'fullscreen': False, 'clash': False, 'bg': False, 'border': 'mini', 'shader': 'Pixel', 'music': 'beeper',
-            'bezel': False}
+            'bezel': False, 'stereo': False}
 # the Bezel option's frames (the user, 2026-12-06): the Bezel Project's, which has no licence to ship them, so each
 # player's launcher downloads those of its games with Bezel on (as RetroPie's downloader does), never in the release
 BEZELS = ('https://raw.githubusercontent.com/thebezelproject/bezelproject-ZXSpectrum/master/retroarch/overlay/'
@@ -429,6 +429,8 @@ class Engine:
         rows.append(('Bezel (full screen)', 'on' if self.opt(g, 'bezel') else 'off', flip('bezel')))
         if not g or g.get('audio'):
             rows.append(('Music', self.opt(g, 'music').capitalize(), cycle('music', ['beeper', 'synth'])))
+        if not g or g.get('stereo'):   # only where it does something (recomp.stereo_of)
+            rows.append(('Stereo', 'on' if self.opt(g, 'stereo') else 'off', flip('stereo')))
         rows.append(('Shader', shader_label(self.opt(g, 'shader')), cycle('shader', self.shader_list(g))))
         if g:
             on = self.cheats_on(g)
@@ -471,8 +473,8 @@ class Engine:
         self.save_settings()
 
     # ---- the game's .ini, which the game writes too (F6 border, F2 shader) ----
-    INI_KEYS = ('border', 'shader', 'bezel', 'clash', 'bg', 'fullscreen', 'music')   # the game keeps these in its ini
-    INI_ONOFF = ('bezel', 'clash', 'bg', 'fullscreen')   # on or off there, True or False in the settings
+    INI_KEYS = ('border', 'shader', 'bezel', 'clash', 'bg', 'fullscreen', 'music', 'stereo')   # the game keeps these in its ini
+    INI_ONOFF = ('bezel', 'clash', 'bg', 'fullscreen', 'stereo')   # on or off there, True or False in the settings
 
     def sync_ini(self, g):
         """F6 and F2 in the game write its border and shader to its ini, F3, F4, F7 and F11 its colours, background,

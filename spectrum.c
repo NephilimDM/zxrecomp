@@ -176,6 +176,16 @@ void trace(uint16_t a) {
 enum { INSTR_BEEPER, INSTR_PIANO, INSTR_SYNTH, INSTR_GUITAR, INSTRUMENTS };
 static const char *const instr_names[INSTRUMENTS] = { "beeper", "piano", "synth", "guitar" };
 static int instrument;
+/* the Stereo option (the game's menu, its ini, the launcher; off at first: one speaker, as the Spectrum's): the voices
+ * of one [audio] notes entry spread across and the drums placed as on a record, the beeper in the middle; the user,
+ * 2026-12-13: 60% of the way to each side */
+static int stereo;
+#define STEREO_WIDTH 0.6
+static void pan_add(double *m, double s, double place) {   /* -1 left .. 1 right: the far side quieter, none louder */
+    double g = place * STEREO_WIDTH;
+    m[0] += s * (g > 0 ? 1 - g : 1);
+    m[1] += s * (g < 0 ? 1 + g : 1);
+}
 uint8_t audio_mute;
 #define MAXNOTE 512
 #define NVOICE 4
@@ -234,6 +244,9 @@ static void sfx_event(const Note *n) {
     s->end = n->t + HOLD;
     s->param = n->hz;
     s->rnd = 0x9E3779B9u ^ (uint32_t)n->t;
+}
+static double sfx_place(int kind) {   /* Stereo: the kick in the middle, the snare a little left, the toms and the hat right */
+    return kind == SFX_SNARE || kind == SFX_MACHINE_SNARE ? -0.5 : kind == SFX_TOM ? 0.35 : kind == SFX_HAT ? 0.7 : 0;
 }
 static double noise(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return (*r >> 8) / 8388608.0 - 1; }
 static double sfx_sample(Sfx *s, int64_t now) {
@@ -991,10 +1004,10 @@ static void draw_help(void) {
 /* three pages: the menu; the cheats ([[cheat]]), which its Cheats item opens; the shaders, which Enter on its Shader
  * item or Shift+F2 opens (the user: as the menu, not a Windows window) */
 #define MAX_SHADE 64   /* shaders listed (F2 goes through any number) */
-enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
+enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_STEREO, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
        M_CHEAT, M_SHADE = M_CHEAT + 8, M_ITEMS = M_SHADE + MAX_SHADE };
 static const char *const menu_names[M_ITEMS] = { "Back to the game", "Save state", "Load state", "Shader", "Colour fix", "Background", "Music",
-                                                 "Rumble", "Border", "Full screen", "Bezel (full screen)",
+                                                 "Stereo", "Rumble", "Border", "Full screen", "Bezel (full screen)",
                                                  "Keys and controller", "Cheats", "Quit", "Back to the menu" };
 /* the bezel (--bezel: the launcher's Bezel option, user 2026-12-06): the menu switches it while a game has one, and
  * zxrecomp.ini bezel=on/off tells the launcher (its sync_ini), as border and shader do */
@@ -1104,7 +1117,7 @@ static int menu_has(int i) {   /* the items this game has, on the page shown */
     if (menu_page == 2) return i == M_BACK || (i >= M_SHADE && video_name(i - M_SHADE) != NULL);
     if (menu_page) return i == M_BACK || (i >= M_CHEAT && i - M_CHEAT < cheat_count());
     return i == M_SHADER ? gl_ok : i == M_CLASH ? game_clash : i == M_BG ? game_backgrounds > 0 : i == M_MUSIC ? game_audio
-         : i == M_RUMBLE ? game_rumble : i == M_BEZEL ? bezel_loaded
+         : i == M_STEREO ? game_stereo : i == M_RUMBLE ? game_rumble : i == M_BEZEL ? bezel_loaded
          : i == M_CHEATS ? cheat_count() > 0 : i < M_BACK;
 }
 static int full_screen(void) { return wnd && (SDL_GetWindowFlags(wnd) & SDL_WINDOW_FULLSCREEN); }
@@ -1112,7 +1125,7 @@ static const char *menu_value(int i) {
     static char slot[12];
     if (i == M_SAVE || i == M_LOAD) { snprintf(slot, sizeof slot, "slot %d", state_slot); return slot; }
     return i == M_SHADER ? video_shader() : i == M_CLASH ? (clash_on ? "fixed" : "original")
-         : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? instr_names[instrument] : i == M_RUMBLE ? (rumble_on ? "on" : "off")
+         : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? instr_names[instrument] : i == M_STEREO ? (stereo ? "on" : "off") : i == M_RUMBLE ? (rumble_on ? "on" : "off")
          : i == M_BORDER ? border_name() : i == M_FULL ? (full_screen() ? "on" : "off") : i == M_BEZEL ? (bezel_on ? "on" : "off")
          : i >= M_SHADE ? (i - M_SHADE == video_index() ? "in use" : NULL)
          : i >= M_CHEAT ? (cheat_on[i - M_CHEAT] ? "on" : "off") : NULL;
@@ -1381,6 +1394,7 @@ static void menu_act(int dir) {   /* -1 left, 1 right, 0 Enter or A */
     case M_CLASH: toggle_clash(); break;
     case M_BG: toggle_bg(); break;
     case M_MUSIC: toggle_music(); break;
+    case M_STEREO: stereo = !stereo; video_ini_set("stereo", stereo ? "on" : "off"); break;
     case M_RUMBLE:   /* on: a short one, to feel it */
         rumble_on = !rumble_on;
         video_ini_set("rumble", rumble_on ? "on" : "off");
@@ -1700,7 +1714,7 @@ static void hold(void) {
 
 /* ---- sound: the frame that ended at the last interrupt becomes SAMPLES samples ---- */
 static void open_audio(void) {
-    SDL_AudioSpec spec = { SDL_AUDIO_S16, 1, RATE };
+    SDL_AudioSpec spec = { SDL_AUDIO_S16, 2, RATE };   /* two channels: the same twice unless Stereo */
     SDL_AudioSpec dev;
     int frames = 0, chunk;
     if ((aout = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL)) == NULL) return;
@@ -1712,14 +1726,26 @@ static void open_audio(void) {
     }
     SDL_ResumeAudioStreamDevice(aout);
 }
-static void audio_mix(int16_t *out) {   /* the frame that ended at the last interrupt: beeper + instrument */
+typedef struct { double hp_x, hp_y, cab1, cab2; } Amp;
+static double amp(Amp *a, double music) {   /* the guitar's: a high-gain amp on all strings together, then the cabinet */
+    double h = 0.97 * (a->hp_y + music - a->hp_x), d;   /* high-pass about 200 Hz: tight bass */
+    a->hp_x = music;
+    a->hp_y = h;
+    d = tanh(18.0 * h);                                 /* first stage: hard into saturation */
+    d = tanh(3.0 * d + 0.3) - tanh(0.3);                /* second, asymmetric: even harmonics */
+    a->cab1 += 0.38 * (d - a->cab1);                    /* cabinet: two poles about 3.3 kHz */
+    a->cab2 += 0.38 * (a->cab1 - a->cab2);
+    return a->cab2 * 0.85;
+}
+static void audio_mix(int16_t *out) {   /* the frame that ended at the last interrupt: beeper + instrument, left and right */
     int64_t w0 = (int64_t)next_int - 2 * FRAME_T;
-    static double dc_x, dc_y;
+    static double dc_x[2], dc_y[2];
+    static Amp amps[2];
     int e = 0, n = 0, lev = aud_level;
     for (int i = 0; i < SAMPLES; i++) {
         int64_t s0 = w0 + (int64_t)i * FRAME_T / SAMPLES, s1 = w0 + (int64_t)(i + 1) * FRAME_T / SAMPLES;
         int64_t t = s0, on = 0;
-        double music = 0, x;
+        double m[2] = { 0, 0 }, x;   /* the music, left and right (Stereo off: all in m[0]) */
         while (e < nev && ev_t[e] < s1) {
             int64_t et = ev_t[e] > s0 ? ev_t[e] : s0;
             if (lev) on += et - t;
@@ -1732,25 +1758,33 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
             else voice_event(&notes[n]);
         }
         for (int v = 0; v < NVOICE; v++)
-            if (voices[v].on) music += voice_sample(&voices[v], s0);
-        if (instrument == INSTR_GUITAR) {   /* a high-gain amp on all strings together, then the cabinet */
-            static double hp_x, hp_y, cab1, cab2;
-            double h = 0.97 * (hp_y + music - hp_x), d;   /* high-pass about 200 Hz: tight bass */
-            hp_x = music;
-            hp_y = h;
-            d = tanh(18.0 * h);                            /* first stage: hard into saturation */
-            d = tanh(3.0 * d + 0.3) - tanh(0.3);           /* second, asymmetric: even harmonics */
-            cab1 += 0.38 * (d - cab1);                     /* cabinet: two poles about 3.3 kHz */
-            cab2 += 0.38 * (cab1 - cab2);
-            music = cab2 * 0.85;
+            if (voices[v].on) {
+                double y = voice_sample(&voices[v], s0);
+                if (stereo) pan_add(m, y, game_voice_pan[v]); else m[0] += y;
+            }
+        if (instrument == INSTR_GUITAR) {
+            m[0] = amp(&amps[0], m[0]);
+            if (stereo) m[1] = amp(&amps[1], m[1]); else amps[1] = amps[0];
         }
         for (int k = 0; k < NSFX; k++)
-            if (sfx[k].kind) music += sfx_sample(&sfx[k], s0);
-        x = (double)on * VOLUME / (s1 - s0) + music * MUSIC_VOLUME;
-        dc_y = x - dc_x + 0.998 * dc_y;   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a beeper */
-        dc_x = x;                         /* left high fades to 0, so no click where the sound device runs dry */
-        x = dc_y;
-        out[i] =(int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+            if (sfx[k].kind) {
+                int kind = sfx[k].kind;   /* sfx_sample ends it (0) once it has died away */
+                double y = sfx_sample(&sfx[k], s0);
+                if (stereo) pan_add(m, y, sfx_place(kind)); else m[0] += y;
+            }
+        for (int c = 0; c < 2; c++) {
+            if (c && !stereo) {   /* the same on the right, and its filter's state, so that Stereo on starts smooth */
+                out[2 * i + 1] = out[2 * i];
+                dc_x[1] = dc_x[0];
+                dc_y[1] = dc_y[0];
+                break;
+            }
+            x = (double)on * VOLUME / (s1 - s0) + m[c] * MUSIC_VOLUME;
+            dc_y[c] = x - dc_x[c] + 0.998 * dc_y[c];   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a */
+            dc_x[c] = x;                               /* beeper left high fades to 0, so no click where the sound device */
+            x = dc_y[c];                               /* runs dry */
+            out[2 * i + c] = (int16_t)(x > 32767 ? 32767 : x < -32768 ? -32768 : x);
+        }
     }
     aud_level = (uint8_t)lev;
     nev -= e;
@@ -1761,7 +1795,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
 }
 static void audio_frame(void) {
     static Uint64 freq, last;
-    int16_t buf[SAMPLES];
+    int16_t buf[2 * SAMPLES];   /* left, right */
     if (!aout) {   /* no sound device: pace with the clock */
         Uint64 now;
         if (!freq) { freq = SDL_GetPerformanceFrequency(); last = SDL_GetPerformanceCounter(); }
@@ -1772,7 +1806,7 @@ static void audio_frame(void) {
         nnotes = 0;
         return;
     }
-    while (SDL_GetAudioStreamQueued(aout) > aout_max * (int)sizeof *buf) SDL_Delay(1);
+    while (SDL_GetAudioStreamQueued(aout) > aout_max * 2 * (int)sizeof *buf) SDL_Delay(1);   /* aout_max: sample pairs */
     audio_mix(buf);
     SDL_PutAudioStreamData(aout, buf, sizeof buf);
 }
@@ -1883,8 +1917,8 @@ int state_do(uint16_t ret) {   /* irq, at a frame's end: 1 goes on at pc (a stat
 static FILE *wav_out;   /* --wav FILE (test runs): the sound of every frame, beeper and instrument */
 static uint32_t wav_bytes;
 static void wav_header(void) {
-    uint32_t h[11] = { 0x46464952, 36 + wav_bytes, 0x45564157, 0x20746D66, 16, 1 | 1 << 16, RATE, RATE * 2,
-                       2 | 16 << 16, 0x61746164, wav_bytes };   /* RIFF, WAVE, fmt: PCM mono 16 bit, data */
+    uint32_t h[11] = { 0x46464952, 36 + wav_bytes, 0x45564157, 0x20746D66, 16, 1 | 2 << 16, RATE, RATE * 4,
+                       4 | 16 << 16, 0x61746164, wav_bytes };   /* RIFF, WAVE, fmt: PCM stereo 16 bit, data */
     fseek(wav_out, 0, SEEK_SET);
     fwrite(h, sizeof h, 1, wav_out);
 }
@@ -1893,7 +1927,7 @@ void frame_end(void) {
     cheats_apply(-1);   /* the game may write those bytes back (a new game) */
     hiscore_frame();
     if (test_frames && wav_out) {
-        int16_t buf[SAMPLES];
+        int16_t buf[2 * SAMPLES];   /* left, right */
         audio_mix(buf);
         fwrite(buf, sizeof buf, 1, wav_out);
         wav_bytes += sizeof buf;
@@ -2033,7 +2067,7 @@ int rzx_irq(uint16_t ret) {
 }
 
 int main(int argc, char **argv) {
-    int check_shaders = 0, border_arg = -1, given = 0, load_slot = 0, loaded = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8 */
+    int check_shaders = 0, border_arg = -1, given = 0, load_slot = 0, loaded = 0;   /* given: --clash 1, --fullscreen 2, --bg 4, --music 8, --stereo 16 */
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
@@ -2069,6 +2103,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--clash")) clash_on = 1, given |= 1;   /* start with the colour clash fix on */
         else if (!strcmp(argv[i], "--fullscreen")) start_full = 1, given |= 2;
         else if (!strcmp(argv[i], "--bg")) bg_on = 1, given |= 4;   /* start with the background on */
+        else if (!strcmp(argv[i], "--stereo")) stereo = 1, given |= 16;   /* start with Stereo on (--wav: tests) */
         else if (!strcmp(argv[i], "--bezel") && i + 1 < argc) bezel_file = argv[++i];   /* a frame at full screen (QOI) */
         else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) cheat_on[atoi(argv[++i]) & 7] = 1;   /* cheat N (0-7) on */
         else if (!strcmp(argv[i], "--hiscore")) hs_test = 1;   /* [hiscore] in a test run too (its .hiscore next to the exe) */
@@ -2145,6 +2180,7 @@ int main(int argc, char **argv) {
         if (!(given & 1) && video_ini_get("clash", name, sizeof name)) clash_on = !strcmp(name, "on");
         if (!(given & 2) && video_ini_get("fullscreen", name, sizeof name)) start_full = !strcmp(name, "on");
         if (!(given & 4) && video_ini_get("bg", name, sizeof name)) bg_on = !strcmp(name, "on");
+        if (!(given & 16) && video_ini_get("stereo", name, sizeof name)) stereo = !strcmp(name, "on");
         if (!(given & 8) && video_ini_get("music", name, sizeof name))
             for (int k = 0; k < INSTRUMENTS; k++)
                 if (!strcmp(name, instr_names[k])) instrument = k;

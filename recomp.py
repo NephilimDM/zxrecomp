@@ -641,6 +641,24 @@ def pad_help(cfg, joystick, codes, dirs):
     return stick + fire_line + (['  '.join(keys)] if keys else []) + extra + ['On the PC: arrows + right Ctrl']
 
 
+DRUMS = ('kick', 'snare', 'tom', 'hat', 'machine_kick', 'machine_snare')   # [audio] effects the Stereo option spreads
+
+
+def stereo_pans(audio):
+    """[audio] notes: each voice's place, -1 left to 1 right (spectrum.c scales it by STEREO_WIDTH), in voice order:
+    the voices of one entry, played together, spread across; an entry of one voice in the middle (another tune, or
+    notes taking turns: Jet Set Willy's theme)."""
+    pans = []
+    for a in sorted(audio.get('notes', {}), key=lambda k: int(k, 0)):
+        n = len(audio['notes'][a])
+        pans += [0.0] if n == 1 else [-1 + 2 * i / (n - 1) for i in range(n)]
+    return pans
+
+
+def stereo_of(audio):   # the Stereo option does something (the game's menu and the launcher show it): voices or drums apart
+    return any(stereo_pans(audio)) or any(e[0] in DRUMS for e in audio.get('effects', {}).values())
+
+
 def hiscore_bytes(cfg):
     """[hiscore] bytes = [[address, length], ...]: where the game keeps its record (spectrum.c: 256 bytes at most)."""
     ranges = [(int(a), int(n)) for a, n in cfg.get('hiscore', {}).get('bytes', [])]
@@ -709,6 +727,8 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # left out by ignore)
            f'const int game_clash_keep_bg = {int(bool(cfg.get("clash", {}).get("keep_bg")))};',
            f'const int game_audio = {int("audio" in cfg)};',
+           f'const int game_stereo = {int(stereo_of(cfg.get("audio", {})))};',
+           'const float game_voice_pan[4] = {' + ', '.join(f'{p:.4f}f' for p in (stereo_pans(cfg.get('audio', {})) + [0] * 4)[:4]) + '};',
            f'const int game_icon_size = {cfg.get("window_icon", (0, b""))[0]};',
            'const unsigned char game_icon[] = {' + (','.join(map(str, cfg.get('window_icon', (0, b''))[1])) or '0') + '};',
            # [clash] buffer: pixels and attributes of the screen without sprites, character rows covered
