@@ -205,6 +205,7 @@ class Backend(QObject):
         self.music, self.music_quiet, self.music_ok = None, 0.0, True   # the menu's music (music_ok False: tests)
         self.walker, self.sprites = Walker(1920, 1080), {}   # the chosen game's character; (game, scale) -> Sprite
         self._status, self._progress, self._open, self.pictures, self.pic_version = '', -2, '', None, {}
+        self._building = False
         self._wait, self._wait_note, self._note = '', '', ('', 0.0)   # _note: the last search's note, since when
         self._wait_first = ''   # the start's update: how it went, while the search after it goes on under its panel
         self.update_games()
@@ -400,7 +401,7 @@ class Backend(QObject):
         self.videoStop()
         g = self.by_name.get(name)
         path = self.app.gamelist(g).get('video') if g else None
-        if not path or name in self.video_failed or self.proc is not None:
+        if not path or name in self.video_failed or self.proc is not None or self._building:
             return False
         self.video_want = want = object()   # this start, unless another start or a stop comes first
 
@@ -434,7 +435,7 @@ class Backend(QObject):
         just after one stopped; Menu music off in START's menu: never. zxvideo plays it, again and again.
         shortcut: it starts over each time it comes back (zxvideo has no pause); give zxvideo a pause to resume it"""
         want = (self.music_ok and self.proc is None and self.video is None and self.video_want is None
-                and time.monotonic() >= self.music_quiet and self.menu_music())
+                and not self._building and time.monotonic() >= self.music_quiet and self.menu_music())
         if want and not self.music:
             try:
                 self.music = zxvideo.Frames(core.find('music.m4a', 'launcher_qml/music.m4a'), volume=0.35)
@@ -640,6 +641,10 @@ class Backend(QObject):
     def progress(self):   # 0-1 of a count, -1 working without one, -2 idle
         return self._progress
 
+    @Property(bool, notify=statusChanged)
+    def building(self):   # update_status
+        return self._building
+
     def update_status(self):
         app, title = self.app, {g['name']: g['title'] for g in self.app.games}
         progress = -2
@@ -659,8 +664,12 @@ class Backend(QObject):
             if app.scan_note != self._note[0]:
                 self._note = (app.scan_note, time.time())
             text = app.scan_note if time.time() - self._note[1] < 8 else ''
-        if (text, progress) != (self._status, self._progress):
-            self._status, self._progress = text, progress
+        # building: a game built, or a search or Build every game again under its panel (between two games too); not the
+        # start's quiet search that only reads the files. The menu's music and the video wait (the user, 2026-12-13:
+        # "tutto in pausa" while it compiles, the videos too); the characters already go (statusShown)
+        building = bool(app.rebuilding or app.busy or (self._wait and not self._wait_note))
+        if (text, progress, building) != (self._status, self._progress, self._building):
+            self._status, self._progress, self._building = text, progress, building
             self.statusChanged.emit()
 
     def waited(self, note):   # the search or Build all the panel waits for has ended: how it went, and OK

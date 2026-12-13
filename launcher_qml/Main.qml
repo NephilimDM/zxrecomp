@@ -43,15 +43,18 @@ Window {
     function showWalker() { wi = backend.walkerShow(game && !backend.playing && mode === "shelf" && !statusShown ? game.name : "") }
     onGameChanged: { showWalker(); stopVideo(); videoRest.restart() }
 
-    // the gamelist's video in the large screen's place once the choice rests (0.8 s), stopped by any move or a game
+    // the gamelist's video in the large screen's place once the choice rests (0.8 s), stopped by any move or a game, and
+    // while a game is built (backend.building: the music waits too), back once it is over
     property bool videoOn: false
     property int videoSerial: 0
     function stopVideo() { if (videoOn) backend.videoStop(); videoOn = false; videoSerial = 0 }
     Timer {
         id: videoRest
         interval: 800
-        onTriggered: if (game && !backend.playing && win.mode === "shelf") win.videoOn = backend.videoStart(game.name)
+        onTriggered: if (game && !backend.playing && !backend.building && win.mode === "shelf") win.videoOn = backend.videoStart(game.name)
     }
+    readonly property bool building: backend.building
+    onBuildingChanged: if (building) stopVideo(); else videoRest.restart()
     FrameAnimation {   // a new picture of the video: shown at the next frame drawn
         running: win.videoOn
         onTriggered: { var s = backend.videoFrame(); if (s !== win.videoSerial) win.videoSerial = s }
