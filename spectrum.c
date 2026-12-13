@@ -181,12 +181,14 @@ static int instrument;
  * of one [audio] notes entry spread across and the drums placed as on a record, the beeper in the middle; the user,
  * 2026-12-13: 60% of the way to each side */
 static int stereo;
-#define STEREO_WIDTH 0.6
-static double side(double place, int c) {   /* -1 left .. 1 right: channel c's share, the far side quieter, none louder */
-    double g = place * STEREO_WIDTH;
+#define STEREO_WIDTH 0.6   /* the voices and the drums */
+#define PAN_WIDTH 0.8      /* the sounds placed where they happen ([audio] pan): at the screen's edge the far side at a fifth
+                              (the user, 2026-12-13: at 60% Jet Set Willy's beeper "non mi sembra stereo"; then "80%") */
+static double side(double g, int c) {   /* g -1 left .. 1 right, already widened: channel c's share, the far side quieter,
+                                           none louder */
     return c ? (g < 0 ? 1 + g : 1) : (g > 0 ? 1 - g : 1);
 }
-static void pan_add(double *m, double s, double place) { m[0] += s * side(place, 0); m[1] += s * side(place, 1); }
+static void pan_add(double *m, double s, double g) { m[0] += s * side(g, 0); m[1] += s * side(g, 1); }
 /* [audio] pan: where the sounds the game starts from an instruction come from (the player's x, a fighter's). The
  * beeper's edges keep it while they come close together; a new sound after a pause of PAN_GAP with no pan of its own
  * (the music) is in the middle; an effect drawn within PAN_GAP of it takes it too */
@@ -250,7 +252,7 @@ static void sfx_event(const Note *n) {
         if (sfx[i].kind == SFX_RUMBLE && n->t < sfx[i].end + HOLD) {
             sfx[i].end = n->t + HOLD;
             sfx[i].param = n->hz;
-            if (n->placed) sfx[i].place = n->pan;
+            if (n->placed) sfx[i].place = n->pan * PAN_WIDTH;
             return;
         }
     for (int i = 0; i < NSFX && !s; i++)
@@ -264,7 +266,7 @@ static void sfx_event(const Note *n) {
     s->start = n->t;
     s->end = n->t + HOLD;
     s->param = n->hz;
-    s->place = n->placed ? n->pan : sfx_place(n->sfx);
+    s->place = n->placed ? n->pan * PAN_WIDTH : sfx_place(n->sfx) * STEREO_WIDTH;   /* widened */
     s->rnd = 0x9E3779B9u ^ (uint32_t)n->t;
 }
 static double noise(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return (*r >> 8) / 8388608.0 - 1; }
@@ -1788,7 +1790,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
         for (int v = 0; v < NVOICE; v++)
             if (voices[v].on) {
                 double y = voice_sample(&voices[v], s0);
-                if (stereo) pan_add(m, y, game_voice_pan[v]); else m[0] += y;
+                if (stereo) pan_add(m, y, game_voice_pan[v] * STEREO_WIDTH); else m[0] += y;
             }
         if (instrument == INSTR_GUITAR) {
             m[0] = amp(&amps[0], m[0]);
@@ -1807,7 +1809,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
                 break;
             }
             x = (double)on * VOLUME / (s1 - s0);
-            x = (stereo ? x * side(bpan_s, c) : x) + m[c] * MUSIC_VOLUME;
+            x = (stereo ? x * side(bpan_s * PAN_WIDTH, c) : x) + m[c] * MUSIC_VOLUME;
             dc_y[c] = x - dc_x[c] + 0.998 * dc_y[c];   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a */
             dc_x[c] = x;                               /* beeper left high fades to 0, so no click where the sound device */
             x = dc_y[c];                               /* runs dry */
