@@ -115,6 +115,7 @@ static SDL_AudioStream *aout;
 static int aout_max = (NBUF - 1) * SAMPLES;   /* samples queued at most before the game waits (open_audio) */
 static int64_t ev_t[MAXEV];     /* beeper edges: T-state, new level */
 static uint8_t ev_v[MAXEV], speaker, aud_level;
+static float ev_p[MAXEV];       /* ... and where it comes from ([audio] pan, the Stereo option) */
 static int nev;
 
 #ifdef _WIN32
@@ -181,18 +182,27 @@ static int instrument;
  * 2026-12-13: 60% of the way to each side */
 static int stereo;
 #define STEREO_WIDTH 0.6
-static void pan_add(double *m, double s, double place) {   /* -1 left .. 1 right: the far side quieter, none louder */
+static double side(double place, int c) {   /* -1 left .. 1 right: channel c's share, the far side quieter, none louder */
     double g = place * STEREO_WIDTH;
-    m[0] += s * (g > 0 ? 1 - g : 1);
-    m[1] += s * (g < 0 ? 1 + g : 1);
+    return c ? (g < 0 ? 1 + g : 1) : (g > 0 ? 1 - g : 1);
 }
+static void pan_add(double *m, double s, double place) { m[0] += s * side(place, 0); m[1] += s * side(place, 1); }
+/* [audio] pan: where the sounds the game starts from an instruction come from (the player's x, a fighter's). The
+ * beeper's edges keep it while they come close together; a new sound after a pause of PAN_GAP with no pan of its own
+ * (the music) is in the middle; an effect drawn within PAN_GAP of it takes it too */
+#define PAN_GAP 175000   /* 50 ms in T-states */
+#define PAN_GLIDE 0.0045 /* a change of place eased over about 5 ms: no click */
+static double pan_cur;
+static int64_t pan_t = -PAN_GAP, edge_t = -PAN_GAP;
+void audio_pan(double place) { pan_cur = place < -1 ? -1 : place > 1 ? 1 : place; pan_t = (int64_t)T; }
 uint8_t audio_mute;
 #define MAXNOTE 512
 #define NVOICE 4
 #define HOLD 350000        /* legato: the same pitch again within 0.1 s carries the note on */
 #define MUSIC_VOLUME 7000
 #define PI 3.14159265358979
-typedef struct { int64_t t; float hz; uint32_t len; uint8_t voice, legato, sfx; } Note;   /* sfx: an effect, hz its parameter */
+typedef struct { int64_t t; float hz, pan; uint32_t len; uint8_t voice, legato, sfx, placed; } Note;   /* sfx: an effect, hz
+                                                                    its parameter; placed: pan says where (audio_pan) */
 #define KS_MAX 1024        /* guitar: string delay line, enough for 43 Hz */
 typedef struct {
     double hz, ph[6], lp;
@@ -205,6 +215,8 @@ static Note notes[MAXNOTE];
 static int nnotes;
 static Voice voices[NVOICE];
 void audio_note(int voice, double hz, double len, int legato) {
+    pan_cur = 0;   /* the music ([audio] notes), on the beeper too: in the middle, not where the last effect was */
+    pan_t = (int64_t)T;
     if (!instrument || voice < 0 || voice >= NVOICE || nnotes >= MAXNOTE) return;
     notes[nnotes].t = (int64_t)T;
     notes[nnotes].hz = (float)hz;
@@ -217,7 +229,7 @@ void audio_note(int voice, double hz, double len, int legato) {
 /* Sound effects drawn instead of the beeper's ([audio.effects]): a laser zap, explosions, a
  * rocket engine, drums. A rumble goes on while the game keeps calling for it. */
 enum { SFX_LASER = 1, SFX_EXPLOSION, SFX_BIG_EXPLOSION, SFX_RUMBLE, SFX_KICK, SFX_SNARE, SFX_TOM, SFX_HAT, SFX_MACHINE_KICK, SFX_MACHINE_SNARE };
-typedef struct { int kind; int64_t start, end; double param, ph, ph2, lp, lp2; uint32_t rnd; } Sfx;
+typedef struct { int kind; int64_t start, end; double param, ph, ph2, lp, lp2, place; uint32_t rnd; } Sfx;
 #define NSFX 6
 static Sfx sfx[NSFX];
 uint8_t audio_muting;   /* between [audio] mute_on and mute_off instructions */
@@ -226,12 +238,21 @@ void audio_sfx(int kind, double param) {
     memset(&notes[nnotes], 0, sizeof notes[nnotes]);
     notes[nnotes].t = (int64_t)T;
     notes[nnotes].hz = (float)param;
+    if ((int64_t)T - pan_t < PAN_GAP) { notes[nnotes].pan = (float)pan_cur; notes[nnotes].placed = 1; }
     notes[nnotes++].sfx = (uint8_t)kind;
+}
+static double sfx_place(int kind) {   /* Stereo: the kick in the middle, the snare a little left, the toms and the hat right */
+    return kind == SFX_SNARE || kind == SFX_MACHINE_SNARE ? -0.5 : kind == SFX_TOM ? 0.35 : kind == SFX_HAT ? 0.7 : 0;
 }
 static void sfx_event(const Note *n) {
     Sfx *s = NULL;
     for (int i = 0; i < NSFX && n->sfx == SFX_RUMBLE; i++)   /* the engine still running: keep it on */
-        if (sfx[i].kind == SFX_RUMBLE && n->t < sfx[i].end + HOLD) { sfx[i].end = n->t + HOLD; sfx[i].param = n->hz; return; }
+        if (sfx[i].kind == SFX_RUMBLE && n->t < sfx[i].end + HOLD) {
+            sfx[i].end = n->t + HOLD;
+            sfx[i].param = n->hz;
+            if (n->placed) sfx[i].place = n->pan;
+            return;
+        }
     for (int i = 0; i < NSFX && !s; i++)
         if (!sfx[i].kind) s = &sfx[i];
     if (!s) {   /* all busy: the oldest makes way */
@@ -243,10 +264,8 @@ static void sfx_event(const Note *n) {
     s->start = n->t;
     s->end = n->t + HOLD;
     s->param = n->hz;
+    s->place = n->placed ? n->pan : sfx_place(n->sfx);
     s->rnd = 0x9E3779B9u ^ (uint32_t)n->t;
-}
-static double sfx_place(int kind) {   /* Stereo: the kick in the middle, the snare a little left, the toms and the hat right */
-    return kind == SFX_SNARE || kind == SFX_MACHINE_SNARE ? -0.5 : kind == SFX_TOM ? 0.35 : kind == SFX_HAT ? 0.7 : 0;
 }
 static double noise(uint32_t *r) { *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5; return (*r >> 8) / 8388608.0 - 1; }
 static double sfx_sample(Sfx *s, int64_t now) {
@@ -460,7 +479,13 @@ void io_out(uint16_t port, uint8_t v) {
     if (port & 1) return;
     border = v & 7;
     if ((audio_mute || audio_muting) && instrument) return;   /* played on the instrument instead */
-    if (s != speaker && nev < MAXEV) { ev_t[nev] = (int64_t)T; ev_v[nev++] = s; }
+    if (s != speaker && nev < MAXEV) {
+        if ((int64_t)T - edge_t > PAN_GAP && pan_t < edge_t) pan_cur = 0;   /* a new sound with no pan of its own */
+        edge_t = (int64_t)T;
+        ev_t[nev] = (int64_t)T;
+        ev_p[nev] = (float)pan_cur;
+        ev_v[nev++] = s;
+    }
     speaker = s;
 }
 
@@ -1741,6 +1766,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
     int64_t w0 = (int64_t)next_int - 2 * FRAME_T;
     static double dc_x[2], dc_y[2];
     static Amp amps[2];
+    static double bpan, bpan_s;   /* the beeper's place ([audio] pan), and eased */
     int e = 0, n = 0, lev = aud_level;
     for (int i = 0; i < SAMPLES; i++) {
         int64_t s0 = w0 + (int64_t)i * FRAME_T / SAMPLES, s1 = w0 + (int64_t)(i + 1) * FRAME_T / SAMPLES;
@@ -1750,8 +1776,10 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
             int64_t et = ev_t[e] > s0 ? ev_t[e] : s0;
             if (lev) on += et - t;
             t = et;
+            bpan = ev_p[e];
             lev = ev_v[e++];
         }
+        bpan_s += (bpan - bpan_s) * PAN_GLIDE;
         if (lev) on += s1 - t;
         for (; n < nnotes && notes[n].t < s1; n++) {
             if (notes[n].sfx) sfx_event(&notes[n]);
@@ -1768,9 +1796,8 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
         }
         for (int k = 0; k < NSFX; k++)
             if (sfx[k].kind) {
-                int kind = sfx[k].kind;   /* sfx_sample ends it (0) once it has died away */
                 double y = sfx_sample(&sfx[k], s0);
-                if (stereo) pan_add(m, y, sfx_place(kind)); else m[0] += y;
+                if (stereo) pan_add(m, y, sfx[k].place); else m[0] += y;
             }
         for (int c = 0; c < 2; c++) {
             if (c && !stereo) {   /* the same on the right, and its filter's state, so that Stereo on starts smooth */
@@ -1779,7 +1806,8 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
                 dc_y[1] = dc_y[0];
                 break;
             }
-            x = (double)on * VOLUME / (s1 - s0) + m[c] * MUSIC_VOLUME;
+            x = (double)on * VOLUME / (s1 - s0);
+            x = (stereo ? x * side(bpan_s, c) : x) + m[c] * MUSIC_VOLUME;
             dc_y[c] = x - dc_x[c] + 0.998 * dc_y[c];   /* the speaker's capacitor, as the real Spectrum's (about 14 Hz): a */
             dc_x[c] = x;                               /* beeper left high fades to 0, so no click where the sound device */
             x = dc_y[c];                               /* runs dry */
@@ -1790,6 +1818,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
     nev -= e;
     memmove(ev_t, ev_t + e, nev * sizeof *ev_t);
     memmove(ev_v, ev_v + e, nev);
+    memmove(ev_p, ev_p + e, nev * sizeof *ev_p);
     nnotes -= n;
     memmove(notes, notes + n, nnotes * sizeof *notes);
 }

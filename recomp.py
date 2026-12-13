@@ -655,8 +655,13 @@ def stereo_pans(audio):
     return pans
 
 
-def stereo_of(audio):   # the Stereo option does something (the game's menu and the launcher show it): voices or drums apart
-    return any(stereo_pans(audio)) or any(e[0] in DRUMS for e in audio.get('effects', {}).values())
+def stereo_of(audio):   # the Stereo option does something (the game's menu and the launcher show it): voices or drums
+    return (any(stereo_pans(audio)) or any(e[0] in DRUMS for e in audio.get('effects', {}).values())   # apart, or the
+            or bool(audio.get('pan')))                                                                  # beeper placed
+
+
+def has_music(audio):   # the Music option does something: notes or effects to draw ([audio] pan alone: Stereo only)
+    return bool(audio.get('notes') or audio.get('effects'))
 
 
 def hiscore_bytes(cfg):
@@ -726,7 +731,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # screen's (Chuckie Egg: the ladders under Harry and the hens, whose cells the game turns yellow and cyan, writes
            # left out by ignore)
            f'const int game_clash_keep_bg = {int(bool(cfg.get("clash", {}).get("keep_bg")))};',
-           f'const int game_audio = {int("audio" in cfg)};',
+           f'const int game_audio = {int(has_music(cfg.get("audio", {})))};',
            f'const int game_stereo = {int(stereo_of(cfg.get("audio", {})))};',
            'const float game_voice_pan[4] = {' + ', '.join(f'{p:.4f}f' for p in (stereo_pans(cfg.get('audio', {})) + [0] * 4)[:4]) + '};',
            f'const int game_icon_size = {cfg.get("window_icon", (0, b""))[0]};',
@@ -1465,6 +1470,10 @@ def translate(cfg_file, out_dir, tape=None):
             sys.exit(f'[audio] effects: unknown effect "{name}" ({", ".join(kinds)})')
         cond, param = (rest + ['1', '0'][len(rest):])[:2]
         calls[int(k, 0)] = calls.get(int(k, 0), '') + f'if ({cond}) audio_sfx({kinds[name]}, (double)({param})); '
+    # pan: instruction -> C expression, -1 left .. 1 right: where the sounds started from there come from (the Stereo
+    # option, spectrum.c audio_pan: the beeper's, and an effect drawn at the same place), before the effects there
+    for k, expr in audio.get('pan', {}).items():
+        calls[int(k, 0)] = f'audio_pan((double)({expr})); ' + calls.get(int(k, 0), '')
     # mute: those OUTs; mute_on / mute_off: every OUT in between (a routine other sounds share)
     region = {a: 'audio_muting = 1; ' for a in audio.get('mute_on', [])}
     region.update({a: 'audio_muting = 0; ' for a in audio.get('mute_off', [])})
