@@ -14,6 +14,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
   and the border's colour changes show where the beam was (stripes and flashes)
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
+- The 128K's AY sound chip, for IK+'s music and sounds
 - Stereo: the sounds from where they happen on the screen, on the beeper too (in 26 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
 - Controllers through SDL 3, with rumble when you lose a life or take a blow (in 30 games)

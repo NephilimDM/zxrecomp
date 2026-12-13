@@ -724,7 +724,7 @@ def stereo_pans(audio):
 
 def stereo_of(audio):   # the Stereo option does something (the game's menu and the launcher show it): voices or drums
     return (any(stereo_pans(audio)) or any(e[0] in DRUMS for e in audio.get('effects', {}).values())   # apart, or the
-            or bool(audio.get('pan')))                                                                  # beeper placed
+            or bool(audio.get('pan')) or bool(audio.get('ay')))                     # beeper placed, or the AY's ABC
 
 
 def has_music(audio):   # the Music option does something: notes or effects to draw ([audio] pan alone: Stereo only)
@@ -800,6 +800,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_clash_keep_bg = {int(bool(cfg.get("clash", {}).get("keep_bg")))};',
            f'const int game_audio = {int(has_music(cfg.get("audio", {})))};',
            f'const int game_stereo = {int(stereo_of(cfg.get("audio", {})))};',
+           f'const int game_ay = {int(bool(cfg.get("audio", {}).get("ay")))};',
            'const float game_voice_pan[4] = {' + ', '.join(f'{p:.4f}f' for p in (stereo_pans(cfg.get('audio', {})) + [0] * 4)[:4]) + '};',
            f'const int game_icon_size = {cfg.get("window_icon", (0, b""))[0]};',
            'const unsigned char game_icon[] = {' + (','.join(map(str, cfg.get('window_icon', (0, b''))[1])) or '0') + '};',

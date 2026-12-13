@@ -68,6 +68,7 @@ extern const unsigned char game_icon[];      /* game.ico in the exe); 0: none */
 extern const int game_audio;                 /* 1: game.toml has [audio] (F7: the music on an instrument) */
 void audio_pan(double place);                /* [audio] pan: where the sounds started from here come from */
 extern const int game_stereo;                /* 1: the Stereo option does something (recomp.stereo_of) */
+extern const int game_ay;                    /* 1: the AY chip at the 128K's ports ([audio] ay: IK+) */
 extern const float game_voice_pan[4];        /* each voice's place, -1 left to 1 right (recomp.stereo_pans) */
 extern uint8_t audio_mute;                   /* while an [audio] mute instruction runs */
 void audio_note(int voice, double hz, double len, int legato);   /* [audio.notes]: len in T-states */

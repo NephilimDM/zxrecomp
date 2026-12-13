@@ -426,6 +426,68 @@ static double voice_sample(Voice *v, int64_t now) {   /* now in T-states */
     return v->lp * env * (0.7 + 0.3 * exp(-age / 0.3)) * 0.6;
 }
 
+/* ---- the AY-3-8912 (the user, 2026-12-13: IK+'s music, silent on a plain 48K): the 128K's sound chip at its ports, as the
+ * Melodik and ZX-AY interfaces put it on a 48K, for the games with [audio] ay (game_ay). $FFFD (A15 and A14 set, A1
+ * clear) picks a register and reads it, $BFFD (A15 set, A14 and A1 clear) writes it. Each write is logged with its
+ * T-state and audio_mix plays the chip from them at the 128K's 1.7734 MHz (the games' note tables are for it): three
+ * square waves, the noise, the envelope, the AY's 16 levels; with Stereo, A left, B in the middle, C right (ABC) */
+#define AY_CLOCK 1773400.0
+#define AY_GAIN 1.0        /* of MUSIC_VOLUME a channel at full level (the three at full: 21000 of 32767, no clipping): IK+ keeps
+                           its channels at level 8 of 15 (0.13 of full), quiet next to the beeper games at a lower gain */
+#define MAXAYE 4096
+uint8_t ay_sel, ay_r[16];   /* the chip as the program sees it (in save states) */
+static int64_t aye_t[MAXAYE];
+static uint8_t aye_r[MAXAYE], aye_v[MAXAYE];
+static int naye;
+static const uint8_t ay_mask[16] = { 255, 15, 255, 15, 255, 15, 31, 255, 31, 31, 31, 255, 255, 15, 255, 255 };
+static void ay_write(uint8_t v) {
+    if (ay_sel > 15) return;   /* the chip answers registers 0-15 only */
+    ay_r[ay_sel] = v & ay_mask[ay_sel];
+    if (naye < MAXAYE) { aye_t[naye] = (int64_t)T; aye_r[naye] = ay_sel; aye_v[naye++] = ay_r[ay_sel]; }
+}
+/* the chip as audio_mix plays it, a frame behind: counters at its clock / 8 (a tone toggles every period, the noise
+ * shifts every 2 periods, the envelope steps every 2 periods: 16 steps a cycle) */
+static struct { uint8_t r[16], tout[3], nout, estep, exor, ehold, ehv; uint32_t tc[3], nc, ec, lfsr; double acc; } ay = { .lfsr = 1 };
+static const double ay_dac[16] = { 0, 0.00999, 0.01445, 0.02105, 0.03070, 0.04555, 0.06450, 0.10736, 0.12659, 0.20499,
+                                   0.29221, 0.37284, 0.49253, 0.63532, 0.80558, 1.0 };   /* the AY's levels (MAME's, measured) */
+static void ay_set(uint8_t r, uint8_t v) {
+    ay.r[r] = v;
+    if (r == 13) { ay.estep = 0; ay.ec = 0; ay.ehold = 0; ay.exor = v & 4 ? 0 : 15; }   /* a new envelope starts */
+}
+static void ay_tick(void) {
+    for (int c = 0; c < 3; c++) {
+        uint32_t p = ay.r[2 * c] | (uint32_t)(ay.r[2 * c + 1] & 15) << 8;
+        if (++ay.tc[c] >= (p ? p : 1)) { ay.tc[c] = 0; ay.tout[c] ^= 1; }
+    }
+    uint32_t np = ay.r[6] & 31, ep = ay.r[11] | (uint32_t)ay.r[12] << 8;
+    if (++ay.nc >= 2 * (np ? np : 1)) {
+        ay.nc = 0;
+        ay.lfsr = (ay.lfsr >> 1) | (((ay.lfsr ^ (ay.lfsr >> 3)) & 1) << 16);
+        ay.nout = (uint8_t)(ay.lfsr & 1);
+    }
+    if (++ay.ec >= 2 * (ep ? ep : 1)) {
+        ay.ec = 0;
+        if (!ay.ehold && ++ay.estep > 15) {   /* the cycle's end: shape bits continue, attack, alternate, hold */
+            uint8_t sh = ay.r[13];
+            if (!(sh & 8)) { ay.ehold = 1; ay.ehv = 0; }
+            else if (sh & 1) { ay.ehold = 1; ay.ehv = (uint8_t)(15 ^ ay.exor ^ (sh & 2 ? 15 : 0)); }
+            else { if (sh & 2) ay.exor ^= 15; ay.estep = 0; }
+        }
+    }
+}
+static void ay_sample(double *ch) {   /* the three channels' levels over one sample, averaged over its ticks */
+    double sum[3] = { 0, 0, 0 };
+    int n = 0;
+    for (ay.acc += AY_CLOCK / 8 / RATE; ay.acc >= 1; ay.acc -= 1, n++) {
+        ay_tick();
+        for (int c = 0; c < 3; c++) {
+            uint8_t a = ay.r[8 + c], v = a & 16 ? (ay.ehold ? ay.ehv : (uint8_t)(ay.estep ^ ay.exor)) : a & 15;
+            if ((ay.tout[c] | (ay.r[7] >> c & 1)) & (ay.nout | (ay.r[7] >> (c + 3) & 1))) sum[c] += ay_dac[v];
+        }
+    }
+    for (int c = 0; c < 3; c++) ch[c] = n ? sum[c] / n : 0;
+}
+
 /* ---- ports ---- */
 uint8_t io_in(uint16_t port) {
     uint8_t v = 0x1F;
@@ -434,6 +496,7 @@ uint8_t io_in(uint16_t port) {
         fprintf(stderr, "rzx: frame %u reads more ports than the recording: out of step with it\n", rzx_frame);
         exit(1);
     }
+    if (game_ay && (port & 0xC002) == 0xC000) return ay_sel < 16 ? ay_r[ay_sel] : 0xFF;   /* the AY's register */
     if (reads_data && !(port & 1)) {   /* rzx_keys.py's reads in order: the next one for this half-row */
         if (reads_log && port == 0xFEFE) {   /* --reads-log FILE: at each scan's start, where in the reads and the 48 bytes
                                                 at $A2C0 (Head over Heels' two characters: compared with rzxplay's) */
@@ -510,6 +573,8 @@ static void border_map(void) {   /* frame_end: the frame that ended */
 }
 void io_out(uint16_t port, uint8_t v) {
     uint8_t s = (v >> 4) & 1;
+    if (game_ay && (port & 0xC002) == 0xC000) ay_sel = v;   /* the AY's register */
+    else if (game_ay && (port & 0xC002) == 0x8000) ay_write(v);
     if (port & 1) return;
     if ((v & 7) != border && nbev < MAXB) { bev_t[nbev] = (int64_t)T + 1; bev_c[nbev++] = v & 7; }
     border = v & 7;
@@ -1809,7 +1874,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
     static double dc_x[2], dc_y[2];
     static Amp amps[2];
     static double bpan, bpan_s;   /* the beeper's place ([audio] pan), and eased */
-    int e = 0, n = 0, lev = aud_level;
+    int e = 0, n = 0, ae = 0, lev = aud_level;
     for (int i = 0; i < SAMPLES; i++) {
         int64_t s0 = w0 + (int64_t)i * FRAME_T / SAMPLES, s1 = w0 + (int64_t)(i + 1) * FRAME_T / SAMPLES;
         int64_t t = s0, on = 0;
@@ -1843,6 +1908,13 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
                 double y = sfx_sample(&sfx[k], s0);
                 if (stereo) pan_add(m, y, sfx[k].place); else m[0] += y;
             }
+        if (game_ay) {   /* the AY: its writes up to this sample, then its three channels */
+            double ch[3];
+            for (; ae < naye && aye_t[ae] < s1; ae++) ay_set(aye_r[ae], aye_v[ae]);
+            ay_sample(ch);
+            for (int c = 0; c < 3; c++)
+                if (stereo) pan_add(m, ch[c] * AY_GAIN, (c - 1) * STEREO_WIDTH); else m[0] += ch[c] * AY_GAIN;
+        }
         for (int c = 0; c < 2; c++) {
             if (c && !stereo) {   /* the same on the right, and its filter's state, so that Stereo on starts smooth */
                 out[2 * i + 1] = out[2 * i];
@@ -1865,6 +1937,10 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
     memmove(ev_p, ev_p + e, nev * sizeof *ev_p);
     nnotes -= n;
     memmove(notes, notes + n, nnotes * sizeof *notes);
+    naye -= ae;
+    memmove(aye_t, aye_t + ae, naye * sizeof *aye_t);
+    memmove(aye_r, aye_r + ae, naye);
+    memmove(aye_v, aye_v + ae, naye);
 }
 static void audio_frame(void) {
     static Uint64 freq, last;
@@ -1876,6 +1952,7 @@ static void audio_frame(void) {
         last += freq / 50;
         if (now - last > freq / 5) last = now;
         nev = 0;
+        naye = 0;
         nnotes = 0;
         return;
     }
@@ -1915,7 +1992,7 @@ static const StateBlock state_blocks[] = {
     { &batch, sizeof batch }, { &colour_batch, sizeof colour_batch }, { &in_colour, sizeof in_colour }, { cell_paper, sizeof cell_paper },
     { id_ink, sizeof id_ink }, { spr_work, sizeof spr_work }, { spr_shown, sizeof spr_shown }, { tint_old, sizeof tint_old },
     { tint_new, sizeof tint_new }, { tint_on, sizeof tint_on }, { cell_bg, sizeof cell_bg }, { cell_bg_on, sizeof cell_bg_on },
-    { cell_under, sizeof cell_under },
+    { cell_under, sizeof cell_under }, { ay_r, sizeof ay_r }, { &ay_sel, sizeof ay_sel },
 };
 #define STATE_BLOCKS (sizeof state_blocks / sizeof state_blocks[0])
 typedef struct { char magic[4]; uint32_t version, game, size; uint16_t w[12]; uint8_t b[4]; uint32_t rc; uint64_t t, next; } StateHead;
@@ -1970,6 +2047,7 @@ static int state_load(int slot) {
     Rc = h.rc; T = h.t; next_int = h.next;
     nev = 0; nnotes = 0;   /* the sound of before: gone (a note or two) */
     nbev = 0; bev_c0 = border; memset(bmap, border, sizeof bmap);   /* the border: the state's */
+    naye = 0; memcpy(ay.r, ay_r, sizeof ay.r);   /* the AY plays the state's registers */
     memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
     bg_last = -1;   /* the background goes where the state's is at once, no glide */
     return 1;
