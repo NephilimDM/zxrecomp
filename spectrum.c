@@ -156,8 +156,30 @@ int sdl_load(void) {
 }
 void bad_pc(uint16_t a) {
     char s[128];
-    sprintf(s, "No translated code at $%04X.\nAdd it to entry_points in game.toml.", a);
+    if (ovl_cur && a >= game_ovl_lo && a <= game_ovl_hi)   /* find_entries.ps1 reads both */
+        sprintf(s, "No translated code at $%04X in overlay %d.\nAdd 0x%X%04X to overlay_entries in game.toml.", a, ovl_cur, ovl_cur, a);
+    else
+        sprintf(s, "No translated code at $%04X.\nAdd it to entry_points in game.toml.", a);
     die(s);
+}
+/* overlay: the version whose bytes memory holds most of (more than half), after a load, a state, the start; the virtual
+ * tape then goes on past its block (after a state the game's next search starts there, as without one) */
+int ovl_cur;
+static unsigned vtape_pos;
+void ovl_pick(void) {
+    unsigned best = 0, best_n = 1;
+    ovl_cur = 0;
+    for (int k = 0; k < game_ovl_count; k++) {
+        unsigned same = 0, n = game_ovl_len[k];
+        const unsigned char *b = game_vtape + game_ovl_src[k];
+        for (unsigned i = 0; i < n; i++) same += mem[(uint16_t)(game_ovl_lo + i)] == b[i];
+        if (same * 2 > n && (uint64_t)same * best_n > (uint64_t)best * n) { best = same; best_n = n; ovl_cur = k + 1; }
+    }
+    if (ovl_cur) vtape_pos = game_ovl_src[ovl_cur - 1] + game_ovl_len[ovl_cur - 1] + 1;   /* past the checksum */
+}
+int ovl_code(uint16_t a) {
+    unsigned i = (unsigned)(a - game_ovl_lo), stride = (unsigned)(game_ovl_hi - game_ovl_lo + 8) / 8;
+    return ovl_cur && game_ovl_map[(ovl_cur - 1) * stride + i / 8] >> (i & 7) & 1;
 }
 void smc_hit(uint16_t a, uint8_t v) {
     char s[160];
@@ -2083,6 +2105,7 @@ static int state_load(int slot) {
     naye = 0; memcpy(ay.r, ay_r, sizeof ay.r);   /* the AY plays the state's registers */
     memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
     bg_last = -1;   /* the background goes where the state's is at once, no glide */
+    ovl_pick();
     return 1;
 }
 /* game.toml tape_saves (Elite's commander): what the game saves through the ROM's SA-BYTES and loads through
@@ -2134,6 +2157,35 @@ void tape_load(void) {   /* A' the flag byte, carry' load (else verify), IX the 
     } else tape_pos = 0;   /* past the last block, or no file */
     free(d);
     if (ok) rF |= 1; else rF &= (uint8_t)~1;
+}
+/* [virtual_tape] (R-Type's levels): the game's own loader, called with IX the start and DE the length, takes the next
+ * block of the tape (the blocks recomp.py kept from the player's tape at the build) with that length and the game's
+ * flag, at once, as it would find it playing the tape on: a header of 18 bytes skips the levels' data; past the last
+ * block the tape is rewound once. Carry set: loaded. Not in a save state: after one, the tape is past the level in
+ * memory (ovl_pick), as it was. */
+void vtape_load(void) {
+    unsigned p = vtape_pos, laps = 0;
+    rF &= (uint8_t)~1;
+    while (game_vtape_len && laps < 2) {
+        unsigned n;
+        const unsigned char *b;
+        if (p + 2 > game_vtape_len) { p = 0; laps++; continue; }
+        n = game_vtape[p] | game_vtape[p + 1] << 8;
+        b = game_vtape + p + 2;
+        p += 2 + n;
+        if (n == (unsigned)rDE + 2 && b[0] == game_vtape_flag) {
+            for (unsigned i = 0; i < rDE; i++) {
+                uint16_t a = (uint16_t)(rIX + i);
+                if (a >= 0x4000) mem[a] = b[1 + i];
+            }
+            rIX = (uint16_t)(rIX + rDE);
+            rDE = 0;
+            rF |= 1;
+            vtape_pos = p;
+            ovl_pick();
+            return;
+        }
+    }
 }
 int state_do(uint16_t ret) {   /* irq, at a frame's end: 1 goes on at pc (a state loaded) */
     char s[40];
@@ -2227,6 +2279,7 @@ static const char *state_path, *rzx_path;
 static void set_state(const uint8_t *s) {   /* 64K of memory, then the registers */
     const uint8_t *h = s + 65536;
     memcpy(mem + 0x4000, s + 0x4000, 0xC000);   /* the RAM: a snapshot's ROM may be left out (zeros) */
+    ovl_pick();
     Pair *p[] = {&af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy};
     for (int k = 0; k < 10; k++) p[k]->w = (uint16_t)(h[2 * k] | h[2 * k + 1] << 8);
     sp = (uint16_t)(h[20] | h[21] << 8);

@@ -1,13 +1,13 @@
 """The files known to be supported releases: recipes/<name>/known.txt, which the launcher's games
 folder search reads (launcher.py candidates) to find them whatever the player named them.
 
-    python -P known_files.py [<folder>...]   (default: the TOSEC sets next to this project's folder)
+    python -P known_files.py [--game <name>] [<folder>...]   (default: the TOSEC sets next to this project's folder)
 
 Every file in the folders named like a supported game (launcher.py candidates: zips named so
 included) is checked as the launcher checks a file (recognise: translated by the first edition of
 the game that knows it), each content once, in parallel. Each one recognised is a line of the
 game's known.txt: `<size> <sha1>`, no file names (they would tell which dumps). Run it again after a
-recipe changes: the lists are written anew.
+recipe changes: the lists are written anew (with --game only that game's, the others left as they are).
 """
 import concurrent.futures as cf
 import contextlib
@@ -55,8 +55,14 @@ def check(job):
 
 
 def main():
-    folders = sys.argv[1:] or DEFAULT
-    games = launcher.recipes()
+    args = sys.argv[1:]
+    only = args.pop(args.index('--game') + 1) if '--game' in args else None
+    if only:
+        args.remove('--game')
+    folders = args or DEFAULT
+    games = [g for g in launcher.recipes() if only is None or g['name'] == only]
+    if not games:
+        sys.exit(f'no recipe named {only}')
     jobs, files = {}, {}   # (game, sha1) -> (size, a file name); (game, sha1) -> every name seen
     for folder in folders:
         for name, found in launcher.candidates(folder, games).items():

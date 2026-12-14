@@ -86,6 +86,10 @@ void hiscore_restore(void);                  /* [hiscore] restore_at: the record
 extern const int game_rumble;                /* 1: game.toml has [rumble] (the menu's Rumble) */
 void rumble(int kind);                       /* [rumble]: the controller shakes: 1 a life lost, 2 a blow, 3 a blast */
 void tape_save(void); void tape_load(void);  /* tape_saves: the ROM's SA-BYTES / LD-BYTES on "<game>.tap" (Elite) */
+void vtape_load(void);   /* [virtual_tape]: the game's own loader takes the next block of that length (R-Type's levels) */
+extern const unsigned char game_vtape[];      /* the tape's blocks for it: length, then flag, data, checksum */
+extern const unsigned game_vtape_len;
+extern const int game_vtape_flag;
 extern const char *const game_help_pad[];    /* F1 help: what the controller does */
 void game_init(void);
 void z80_run(void);
@@ -96,6 +100,14 @@ void io_out(uint16_t port, uint8_t v);
 void frame_end(void);
 void bad_pc(uint16_t a);
 void smc_hit(uint16_t a, uint8_t v);
+/* overlay (R-Type's levels): code that changes with the level loaded, one translation per version (recomp.py) */
+extern const int game_ovl_count;
+extern const uint16_t game_ovl_lo, game_ovl_hi;
+extern const unsigned game_ovl_src[], game_ovl_len[];   /* each version's bytes, in game_vtape */
+extern const uint8_t game_ovl_map[];   /* each version's code bytes, a bit each */
+extern int ovl_cur;   /* the version in memory, from 1; 0: none */
+void ovl_pick(void);
+int ovl_code(uint16_t a);
 void trace(uint16_t a);
 void watch_write(uint16_t a, uint8_t v);   /* trace builds, --watch: who writes to a memory range */
 extern uint16_t watch_lo, watch_hi;
@@ -194,7 +206,7 @@ static inline uint8_t clash_voted(uint8_t id) {
 static inline void wr(uint16_t a, uint8_t v) {
     if (a < 0x4000) return;
     if (a < 0x5B00 || clash_mode == 4 || clash_mode == 6 || clash_mode == 10 || clash_mode == 13) screen_write(a, v);   /* 4, 6, 13: the frame buffer's sprite marks; 10: a tint */
-    if (codemap[a] && mem[a] != v) smc_hit(a, v);
+    if (codemap[a] && mem[a] != v && (codemap[a] == 1 || ovl_code(a))) smc_hit(a, v);   /* 2: [overlay], the version's */
 #ifdef TRACE
     if (a >= watch_lo && a < watch_hi) watch_write(a, v);
 #endif

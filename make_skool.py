@@ -31,15 +31,16 @@ BLOCK = re.compile(r'^([bcgistuw]) \$([0-9A-Fa-f]{4})')
 LINE = re.compile(r'^([A-Za-z@]) \$([0-9A-Fa-f]{4})')
 
 
-def code_map(cfg, mem, start, known):
+def code_map(cfg, mem, start, known, tape=None):
     """{address: size} of every instruction the translator reaches, as recomp.py finds them
-    (known: the skool file's code so far, as seeds too)."""
+    (known: the skool file's code so far, as seeds too; tape: for an overlay's levels, whose code calls ours)."""
     m = bytearray(mem)
     recomp.apply_copies(m, cfg)
     for addr, value in cfg.get('poke', {}).items():
         m[int(addr, 0)] = value
     smc = {int(k, 0): v for k, v in cfg.get('smc', {}).items()}
     seeds = set(known) | {recomp.ISR, start} | set(cfg.get('entry_points', []))
+    seeds |= {cfg['virtual_tape']['exit']} if 'exit' in cfg.get('virtual_tape', {}) else set()   # the loader hook's
     recomp.CALL_DATA.clear()
     recomp.CALL_DATA.update({int(k, 0): v for k, v in cfg.get('call_data', {}).items()})
     recomp.REDIRECT.clear()
@@ -50,6 +51,13 @@ def code_map(cfg, mem, start, known):
     vol = recomp.find_volatile(m, found, smc)
     if vol:
         found = recomp.explore(m, seeds, smc, vol, set())
+    if 'overlay' in cfg:   # the levels: not ours (each its own), but the common code only they reach is
+        lo, hi = cfg['overlay']
+        cfg['_vtape'] = recomp.virtual_tape(cfg, tape)
+        back = set()
+        for _, _, mk, s in recomp.overlay_mems(cfg, m):
+            recomp.explore(mk, s, smc, vol, set(), stop=lambda a: not lo <= a <= hi, stopped=back)
+        found = recomp.explore(m, seeds | back, smc, vol, set(), stop=lambda a: lo <= a <= hi, stopped=set())
     return {a: max(ins.size for _, ins in v) for a, v in found.items()}   # a rewritten one: its longest form
 
 
@@ -129,7 +137,7 @@ def main():
         return set(recomp.parse_skool(recomp.skool_from_ctl(ctl, mem, out_dir), bytearray(65536), 'none')[0])
 
     known = set() if a.new else skool_code()
-    sizes = code_map(cfg, mem, start, known)
+    sizes = code_map(cfg, mem, start, known, os.path.join(game_dir, cfg['tape']) if 'tape' in cfg else None)
     if a.new or not os.path.exists(ctl):
         write_ctl(ctl, cfg.get('title', a.game), sizes)
         print(f'{ctl}: made from {sum(1 for x in sizes if x >= 0x5B00)} instructions')

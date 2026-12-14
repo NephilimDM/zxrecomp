@@ -30,16 +30,19 @@ for ($i = 0; $i -lt $Max; $i++) {
     if ($LASTEXITCODE) { & "$root\build.ps1" $Game -TestOnly 2>&1 | Select-Object -Last 15; throw 'build failed' }
     $err = & "$root\build\$Game\$Game-test.exe" --test $Frames @keys 2>&1 |
         Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }
-    $m = [regex]::Match(($err -join "`n"), 'No translated code at \$([0-9A-F]{4})')
+    $m = [regex]::Match(($err -join "`n"), 'No translated code at \$([0-9A-F]{4})( in overlay (\d+))?')
     if (-not $m.Success) {
         if ($err) { Write-Host "stopped: $($err -join ' ')" } else { Write-Host "ran $Frames frames" }
         return
     }
     $a = $m.Groups[1].Value
-    Write-Host "adding `$$a"
+    $key, $v = 'entry_points', "0x$a"
+    if ($m.Groups[3].Success) { $key, $v = 'overlay_entries', "0x$($m.Groups[3].Value)$a" }   # the version << 16 | the address
+    Write-Host "adding `$$a$(if ($m.Groups[3].Success) { " (overlay $($m.Groups[3].Value))" })"
     $text = Get-Content $toml -Raw
-    if ($text -match 'entry_points = \[\s*\]') { $text = $text -replace 'entry_points = \[\s*\]', "entry_points = [0x$a]" }
-    else { $text = $text -replace 'entry_points = \[([^\]]*?),?(\s*)\]', "entry_points = [`$1, 0x$a`$2]" }   # a list over several lines may end in a comma
+    if ($text -notmatch "(?m)^$key = \[") { throw "add a line '$key = []' to $toml" }
+    if ($text -match "$key = \[\s*\]") { $text = $text -replace "$key = \[\s*\]", "$key = [$v]" }
+    else { $text = $text -replace "$key = \[([^\]]*?),?(\s*)\]", "$key = [`$1, $v`$2]" }   # a list over several lines may end in a comma
     Set-Content $toml $text -NoNewline
 }
 Write-Host "gave up after $Max additions"

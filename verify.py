@@ -25,7 +25,7 @@ from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
-from recomp import KEY_ROWS  # noqa: E402
+from recomp import KEY_ROWS, virtual_tape  # noqa: E402
 
 FRAME_T, INT_LEN = 69888, 32
 
@@ -105,7 +105,43 @@ def plain_bit_hl(sim):
         sim.after_CB[0x46 + 8 * b] = func
 
 
-def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator):
+def vtape_loader(cfg, tape):
+    """[virtual_tape] (R-Type's levels): the game's loader as spectrum.c vtape_load does it, at once: the next block of
+    the length DE with the game's flag goes to IX (the tape rewound once past the last), carry set, then on at exit.
+    Returns (the loader's address, the hook), (None, None) without one."""
+    vt = cfg.get('virtual_tape')
+    if not vt:
+        return None, None
+    data, blocks, p = virtual_tape(cfg, tape), [], 0
+    while p < len(data):
+        n = int.from_bytes(data[p:p + 2], 'little')
+        blocks.append(data[p + 2:p + 2 + n])
+        p += 2 + n
+    pos = [0]
+
+    def load(r, m):
+        de, ix = r[D] << 8 | r[E], r[IXh] << 8 | r[IXl]
+        r[F] &= 0xFE
+        for i in list(range(pos[0], len(blocks))) + list(range(len(blocks))):
+            b = blocks[i]
+            if len(b) == de + 2 and b[0] == vt['flag']:
+                for j in range(de):
+                    if (ix + j) & 0xFFFF >= 0x4000:
+                        m[(ix + j) & 0xFFFF] = b[1 + j]
+                ix = (ix + de) & 0xFFFF
+                r[IXh], r[IXl], r[D], r[E] = ix >> 8, ix & 0xFF, 0, 0
+                r[F] |= 1
+                pos[0] = i + 1
+                break
+        if 'exit' in vt:
+            r[PC] = vt['exit']
+        else:
+            r[PC] = m[r[SP]] | m[(r[SP] + 1) & 0xFFFF] << 8
+            r[SP] = (r[SP] + 2) & 0xFFFF
+    return vt['loader'], load
+
+
+def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, tape=None):
     """Simulator.run(interrupts=True), unrolled so we can stop at every frame."""
     regs = dict(start['registers'])
     regs['PC'] = start['start']
@@ -116,6 +152,7 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator):
     ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
     sim.set_tracer(ports)
     r, m, ops = sim.registers, sim.memory, sim.opcodes
+    loader, vtape_load = vtape_loader(cfg, tape)
     next_int = r[T] // FRAME_T * FRAME_T
     if r[T] >= next_int + INT_LEN:
         next_int += FRAME_T
@@ -124,7 +161,13 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator):
         pc = r[PC]
         if trace and trace[0] <= frame < trace[1]:
             tr.append(f'{pc:04x} {regs_line(r)} {r[T]}')
-        ops[m[pc]]()
+        if pc == loader:   # as the exe's hook: the instruction's fetch (T, R) counted, its body left out
+            iff = r[IFF]
+            ops[m[pc]]()
+            r[IFF] = iff
+            vtape_load(r, m)
+        else:
+            ops[m[pc]]()
         if r[T] >= next_int:
             if r[T] < next_int + INT_LEN:
                 if r[IFF]:
@@ -154,6 +197,7 @@ def main():
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--no-contention', action='store_true', help='both without the ULA\'s contention')
+    ap.add_argument('--keys', help='a test exe\'s --input file instead of the random keys (R-Type: rtype_keys.py)')
     a = ap.parse_args()
     sim_cls, extra = (Simulator, ('--no-contention',)) if a.no_contention else (CMIOSimulator, ())
     out = os.path.join(ROOT, 'build', a.game)
@@ -164,13 +208,19 @@ def main():
     with open(os.path.join(out, 'start.json')) as f:   # registers and state, as recomp.py resolved them
         start = json.load(f)
     v = cfg.get('verify', {})
-    keys = key_script(a.frames, a.seed, v.get('start', '5'), v.get('avoid', '').split())
+    if a.keys:
+        with open(a.keys, 'rb') as f:
+            raw = f.read()
+        keys = [raw[i:i + 8] for i in range(0, min(len(raw), 8 * a.frames), 8)]
+    else:
+        keys = key_script(a.frames, a.seed, v.get('start', '5'), v.get('avoid', '').split())
     keyfile = os.path.join(out, 'keys.bin')
     with open(keyfile, 'wb') as f:
         f.write(b''.join(keys))
 
     got, _ = run_exe(os.path.join(out, f'{a.game}-test.exe'), a.frames, keyfile, extra=extra)
-    want, _ = reference(bytearray(image), cfg, start, a.frames, keys, sim_cls=sim_cls)
+    tape = os.path.join(ROOT, 'games', a.game, cfg['tape']) if 'tape' in cfg else None
+    want, _ = reference(bytearray(image), cfg, start, a.frames, keys, sim_cls=sim_cls, tape=tape)
     bad = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), None)
     if bad is None and len(got) == len(want):
         print(f'OK: {len(want)} frames identical (RAM CRC, registers, T-states)')
@@ -183,7 +233,7 @@ def main():
         sys.exit(f'for the instruction trace build with: .\\build.ps1 {a.game} -Trace')
     span = (bad, bad + 1)
     _, tg = run_exe(exe, bad + 1, keyfile, span, extra)
-    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span, sim_cls)
+    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span, sim_cls, tape)
     for i, (g, w) in enumerate(zip(tg, tw)):
         if g != w:
             print('     pc   af   bc   de   hl   ix   iy   sp  T')

@@ -447,6 +447,10 @@ REDIRECT = {}
 # 'size' (the bytes copied): an interrupt inside a routine run from its source pushes its address in the copy,
 # and code returning there (dispatch) goes on in the source of the routine the copy holds
 ALIAS = {}   # instruction address in a source -> the same in the copy
+# overlay: (first, last), where the code changes with the level loaded (R-Type's levels): each version is translated
+# on its own, its labels O<n>_, and dispatch picks the one memory holds (spectrum.c ovl_pick)
+ZONE = None
+OVL = None   # the version c_source is writing, None: the common code
 
 
 def call_data_end(mem, nxt, spec):
@@ -494,12 +498,24 @@ def successors(a, ins, mem):
     return tgt + [nxt]   # a CALL also returns to the next instruction
 
 
+def label(t):
+    """The C label of the instruction at t; None inside the overlay zone from the common code (dispatch picks)."""
+    if ZONE and ZONE[0] <= t <= ZONE[1]:
+        return None if OVL is None else f'O{OVL}_{t:04x}'
+    return f'L_{t:04x}'
+
+
+def jump(t):
+    lab = label(t)
+    return f'goto {lab};' if lab else f'pc = {h4(t)}; goto dispatch;'
+
+
 def go(tgt):
     """Interrupt check, then jump to a constant address or a computed one."""
     if isinstance(tgt, int) and tgt in REDIRECT:   # an interrupt here returns to the copy
         return f'pc = (uint16_t)({REDIRECT[tgt]["to"]}); CHK({h4(tgt)}); goto dispatch;'
     if isinstance(tgt, int):
-        return f'CHK({h4(ALIAS.get(tgt, tgt))}); goto L_{tgt:04x};'
+        return f'CHK({h4(ALIAS.get(tgt, tgt))}); {jump(tgt)}'
     return f'pc = {tgt}; CHK(pc); goto dispatch;'
 
 
@@ -528,8 +544,8 @@ def c_code_t(a, ins):
     if kind == 'ei':
         return s + f' EICHK(); RZXCHK({h4(ALIAS.get(nxt, nxt))});', True
     if kind == 'halt':
-        loop = go(a) if a in REDIRECT else f'CHKH({h4(ALIAS.get(a, a))}); goto L_{a:04x};'   # CHKH: a replay returns past it
-        return s + f' if (IFF && T % FRAME_T < INT_LEN) {{ CHK({h4(nxt)}); goto L_{nxt:04x}; }} {loop}', False
+        loop = go(a) if a in REDIRECT else f'CHKH({h4(ALIAS.get(a, a))}); {jump(a)}'   # CHKH: a replay returns past it
+        return s + f' if (IFF && T % FRAME_T < INT_LEN) {{ CHK({h4(nxt)}); {jump(nxt)} }} {loop}', False
     if kind == 'jp':
         return f'{s} {go(f[1])}', False
     if kind == 'rep':
@@ -602,12 +618,16 @@ def smc_at(mem, a, smc):
     return b if mem[a] in (0xCB, 0xED, 0xDD, 0xFD) and b in smc else None
 
 
-def explore(mem, seeds, smc, vol, skool_code, fixed=frozenset()):
+def explore(mem, seeds, smc, vol, skool_code, fixed=frozenset(), stop=None, stopped=None):
     """Decode everything reachable from seeds. Returns {addr: [(opcode variant|None, Ins)]}. fixed: opcodes only
-    cheats rewrite, whose operands stay (unless a cheat pokes them too: in vol)."""
+    cheats rewrite, whose operands stay (unless a cheat pokes them too: in vol). stop(a): not explored, into stopped
+    (the overlay zone's other side)."""
     found, todo, warn = {}, sorted(seeds), []
     while todo:
         a = todo.pop()
+        if stop and stop(a):
+            stopped.add(a)
+            continue
         if a in found:
             continue
         s = smc_at(mem, a, smc)
@@ -757,13 +777,26 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
     codemap = bytearray(65536)
     once = {b for first, last in cfg.get('run_once', []) for b in range(first, last + 1)}   # code that becomes data
     once |= {b for c in cfg.get('copy', []) if c.get('swap') for b in range(c['to'], c['to'] + copy_len(c))}   # swapped out: data
-    for a, variants in found.items():
-        for v, ins in variants:
-            for off in range(ins.size):
-                b = (a + off) & 0xFFFF
-                if b >= 0x4000 and b not in vol and b not in once and b != smc_at(mem, a, smc) \
-                        and not (isinstance(v, tuple) and off == 1):   # a rewritten prefix's rewritten next byte
-                    codemap[b] = 1
+
+    def code_bytes(m, found):
+        for a, variants in found.items():
+            for v, ins in variants:
+                for off in range(ins.size):
+                    b = (a + off) & 0xFFFF
+                    if b >= 0x4000 and b not in vol and b not in once and b != smc_at(m, a, smc) and b not in smc \
+                            and not (isinstance(v, tuple) and off == 1):   # a rewritten prefix's rewritten next byte
+                        yield b
+    for b in code_bytes(mem, found):
+        codemap[b] = 1
+    ovls = cfg.get('_ovl', [])
+    lo, hi = ZONE or (0, 0)
+    stride = (hi - lo + 8) // 8
+    ovl_map = bytearray(stride * len(ovls))   # each version's code bytes, a bit each
+    for k, (m, f, _, _) in enumerate(ovls):
+        for b in code_bytes(m, f):
+            ovl_map[k * stride + (b - lo) // 8] |= 1 << ((b - lo) & 7)
+    if ovls:
+        codemap[lo:hi + 1] = b'\2' * (hi - lo + 1)   # 2: the version in memory says (spectrum.c ovl_code)
 
     joystick, pad_keys, joy_keys = pad_config(cfg.get('pad', {}))
     bg = cfg.get('backgrounds', {})
@@ -802,6 +835,10 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_audio = {int(has_music(cfg.get("audio", {})))};',
            f'const int game_stereo = {int(stereo_of(cfg.get("audio", {})))};',
            f'const int game_ay = {int(bool(cfg.get("audio", {}).get("ay")))};',
+           # [virtual_tape]: the tape's level blocks (virtual_tape) and the flag the game's loader looks for
+           'const unsigned char game_vtape[] = {' + (','.join(map(str, cfg.get('_vtape', b''))) or '0') + '};',
+           f'const unsigned game_vtape_len = {len(cfg.get("_vtape", b""))};',
+           f'const int game_vtape_flag = {cfg.get("virtual_tape", {}).get("flag", 0xFF)};',
            'const float game_voice_pan[4] = {' + ', '.join(f'{p:.4f}f' for p in (stereo_pans(cfg.get('audio', {})) + [0] * 4)[:4]) + '};',
            f'const int game_icon_size = {cfg.get("window_icon", (0, b""))[0]};',
            'const unsigned char game_icon[] = {' + (','.join(map(str, cfg.get('window_icon', (0, b''))[1])) or '0') + '};',
@@ -867,8 +904,14 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_rumble = {int(bool(cfg.get("rumble")))};',
            f'const uint8_t mem_init[65536] = {c_array(mem if init is None else init)};',
            f'const uint8_t codemap[65536] = {c_array(codemap)};',
+           f'const int game_ovl_count = {len(ovls)};',
+           f'const uint16_t game_ovl_lo = {lo}, game_ovl_hi = {hi};',
+           'const unsigned game_ovl_src[] = {' + (','.join(str(o[2]) for o in ovls) or '0') + '};',
+           'const unsigned game_ovl_len[] = {' + (','.join(str(o[3]) for o in ovls) or '0') + '};',
+           f'const uint8_t game_ovl_map[] = {c_array(ovl_map or bytes(1))};',
            'void game_init(void) {',
-           '  memcpy(mem, mem_init, sizeof mem);']
+           '  memcpy(mem, mem_init, sizeof mem);',
+           '  ovl_pick();']
     for name, value in regs.items():
         if name == 'R':
             out.append(f'  Rc = {value & 0x7F}; R7 = {value & 0x80};')
@@ -878,9 +921,15 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
                f'T = {state.get("tstates", 0)}; pc = {h4(cfg.get("start_pc", cfg["start"]))};')
     out += ['}', '', 'void z80_run(void) {', '  goto dispatch;']
 
-    addrs = sorted(found)
-    for i, a in enumerate(addrs):
-        following = addrs[i + 1] if i + 1 < len(addrs) else None
+    global OVL
+
+    def emit(mem, found):
+        addrs = sorted(found)
+        for i, a in enumerate(addrs):
+            following = addrs[i + 1] if i + 1 < len(addrs) else None
+            emit_one(mem, found, a, following)
+
+    def emit_one(mem, found, a, following):
         variants = found[a]
         text = texts.get(a) or mem[a:a + variants[0][1].size].hex(' ')
         if variants[0][0] is None:
@@ -888,14 +937,14 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
             code, falls = c_code(a, ins)
             nxt = (a + ins.size) & 0xFFFF
             if falls and following != nxt:
-                code += f' goto L_{nxt:04x};'
+                code += ' ' + jump(nxt)
         else:
             cases, pairs = [], {}
             s = h4(smc_at(mem, a, smc))
             for v, ins in variants:
                 code, falls = c_code(a, ins)
                 if falls:
-                    code += f' goto L_{(a + ins.size) & 0xFFFF:04x};'
+                    code += ' ' + jump((a + ins.size) & 0xFFFF)
                 if isinstance(v, tuple):   # (prefix, next byte): a switch on the next byte inside the prefix's case
                     pairs.setdefault(v[0], []).append(f'case 0x{v[1]:02x}: {{ {code} }}')
                 else:
@@ -904,10 +953,22 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
             cases += [f'case 0x{v:02x}: switch (mem[{s2}]) {{ {" ".join(c)} }} smc_hit({s2}, mem[{s2}]);'
                       for v, c in pairs.items()]
             code = f'switch (mem[{s}]) {{ {" ".join(cases)} }} smc_hit({s}, mem[{s}]);'
-        out.append(f'L_{a:04x}: TR({h4(a)}); {code} /* {text.replace("*/", "* /")} */')
+        out.append(f'{label(a)}: TR({h4(a)}); {code} /* {text.replace("*/", "* /")} */')
 
-    out += ['dispatch:', '  switch (pc) {']
-    out += [f'  case {h4(a)}: goto L_{a:04x};' for a in addrs]
+    OVL = None
+    emit(mem, found)
+    for k, (m, f, _, _) in enumerate(ovls):
+        OVL = k + 1
+        emit(m, f)
+    OVL = None
+    out += ['dispatch:']
+    if ovls:   # inside the zone: the version in memory
+        out += [f'  if ((uint16_t)(pc - {h4(lo)}) <= {hi - lo}) switch (ovl_cur) {{']
+        for k, (_, f, _, _) in enumerate(ovls):
+            out += [f'  case {k + 1}: switch (pc) {{'] + [f'    case {h4(a)}: goto O{k + 1}_{a:04x};' for a in sorted(f)] + ['    }', '    break;']
+        out += ['  }']
+    out += ['  switch (pc) {']
+    out += [f'  case {h4(a)}: goto L_{a:04x};' for a in sorted(found)]
     out += ['  }']
     for t, r in sorted(REDIRECT.items()):   # back into a copy: the source of the routine it holds
         if 'size' in r:
@@ -960,9 +1021,10 @@ def sprite_on(mem, icon, addr):
     stride = icon.get('stride', icon['width'] * step)   # from one row to the next
 
     def at(x, y):   # cells: 8x8 characters of 8 bytes, left to right, then the next row of them
-        if icon.get('screen'):   # the screen as it is at the start (a loading screen): addr = column, y = first row
-            yy = icon['y'] + y
-            return 0x4000 | (yy & 0xC0) << 5 | (yy & 7) << 8 | (yy & 0x38) << 2 | (addr + x // 8)
+        if icon.get('screen'):   # the screen as it is at the start (a loading screen): addr = column, y = first row;
+            yy = icon['y'] + y   # an address: a picture laid out as the screen there (R-Type's, copied to it later)
+            base = 0x4000 if icon['screen'] is True else icon['screen']
+            return base + ((yy & 0xC0) << 5 | (yy & 7) << 8 | (yy & 0x38) << 2 | (addr + x // 8))
         if icon.get('tiles'):   # 8x8 tiles anywhere (Back to Skool's sprite UDGs): each one's first byte, its rows stride apart; 0 blank
             t = icon['tiles'][y // 8][x // 8]
             return t + y % 8 * stride if t else None
@@ -1383,6 +1445,47 @@ def code_crc(mem, code, skip=()):
     return zlib.crc32(bytes(mem[a] for a in sorted(code) if a not in skip))
 
 
+def virtual_tape(cfg, tape):
+    """[virtual_tape] (R-Type's levels): the tape's blocks with the game's own flag (the levels', not the main program's
+    $00 / $FF), as a TAP file (length, then the block: flag, data, checksum), for the game's own loader at run time
+    (spectrum.c vtape_load). From the player's tape at the build (a .tap or a .tzx alike), never in a recipe; a snapshot
+    has none (the game then cannot load its levels)."""
+    vt = cfg.get('virtual_tape')
+    if not vt or not tape or tape.lower().endswith(SNAPSHOTS):
+        return b''
+    from skoolkit.tape import parse_tap, parse_tzx
+    with open(tape, 'rb') as f:
+        data = f.read()
+    blocks = (parse_tzx(data) if tape.lower().endswith('.tzx') else parse_tap(data)).blocks
+    return b''.join(len(b.data).to_bytes(2, 'little') + bytes(b.data) for b in blocks
+                    if b.data and len(b.data) >= 2 and b.data[0] == vt['flag'])
+
+
+def overlay_versions(cfg):
+    """overlay: one version per long block of the virtual tape, loaded at the zone's start: (offset of its bytes in
+    game_vtape, bytes)."""
+    lo, hi = cfg['overlay']
+    vt, p, out = cfg['_vtape'], 0, []
+    while p < len(vt):
+        n = int.from_bytes(vt[p:p + 2], 'little')   # the block: flag, bytes, checksum
+        if 256 < n - 2 <= hi - lo + 1:   # shortcut: headers are short, levels long; a short overlay needs its own list
+            out.append((p + 3, bytes(vt[p + 3:p + 1 + n])))
+        p += 2 + n
+    return out
+
+
+def overlay_mems(cfg, mem):
+    """Each overlay version: (offset of its bytes in game_vtape, its length, memory with it loaded, its entry points
+    from overlay_entries: version << 16 | address, the versions counted from 1, find_entries.ps1 adds them)."""
+    lo = cfg['overlay'][0]
+    out = []
+    for k, (src, d) in enumerate(overlay_versions(cfg)):
+        m = bytearray(mem)
+        m[lo:lo + len(d)] = d
+        out.append((src, len(d), m, {e & 0xFFFF for e in cfg.get('overlay_entries', []) if e >> 16 == k + 1}))
+    return out
+
+
 def translate(cfg_file, out_dir, tape=None):
     """game.toml (with a skool file) or recipe.toml (with code.txt) -> out_dir/game.c.
     tape: the player's tape (.tzx, .tap) or snapshot (.z80, .sna, .szx), instead of the
@@ -1423,6 +1526,7 @@ def translate(cfg_file, out_dir, tape=None):
     elif tape:   # memory and registers from loading the tape
         regs, state = load_tape(tape, start, out_dir, mem, code if 'skool' in cfg else [], cfg.get('copy', []),
                                 cfg.get('tape_start', 1))
+    cfg['_vtape'] = virtual_tape(cfg, tape)
     kept = [(c['to'], bytes(mem[c['to']:c['to'] + copy_len(c)])) for c in cfg.get('copy', []) if c.get('swap')]
     apply_copies(mem, cfg)   # before the version check: the copied code is code too
     if os.environ.get('ZXRECOMP_ROM'):   # build.ps1 -Rom128: a 128K-made recording's ROM, its 48 BASIC one (SkoolKit's)
@@ -1464,11 +1568,35 @@ def translate(cfg_file, out_dir, tape=None):
         put(out_dir, 'backgrounds.zxbg', qoi_backgrounds(pack))   # a recipe's are JPEGs
 
     skool_code = set(code)
+    global ZONE
+    ZONE = tuple(cfg['overlay']) if 'overlay' in cfg else None
+    versions = overlay_mems(cfg, mem) if ZONE else []
+    if ZONE and not versions:
+        sys.exit('overlay: no level blocks on the virtual tape (a tape, not a snapshot, and [virtual_tape])')
+    ovl_mem, ovl_seeds = [v[2] for v in versions], [v[3] for v in versions]
+
+    def inside(a):
+        return ZONE[0] <= a <= ZONE[1]
+
+    def walk(seeds, vol):   # the common code, then each version's, until neither reaches more of the other
+        while True:
+            into, back = set(), set()
+            found = explore(mem, seeds, smc, vol, skool_code, cheat_fixed, inside if ZONE else None, into)
+            ovl = [explore(m, s | into, smc, vol, set(), cheat_fixed, lambda a: not inside(a), back)   # no skool for levels
+                   for m, s in zip(ovl_mem, ovl_seeds)]
+            if back <= set(found):
+                return found, ovl
+            seeds = set(seeds) | back
 
     def discover(seeds):
-        found = explore(mem, seeds, smc, frozenset(), skool_code, cheat_fixed)
+        found, ovl = walk(seeds, frozenset())
         vol = find_volatile(mem, found, smc) | cheat_vol
-        return (explore(mem, seeds, smc, vol, skool_code, cheat_fixed) if vol else found), vol
+        for m, f in zip(ovl_mem, ovl):
+            vol |= find_volatile(m, {**found, **f}, smc)
+        if vol:
+            found, ovl = walk(seeds, vol)
+        cfg['_ovl'] = [(m, f, src, n) for f, (src, n, m, _) in zip(ovl, versions)]
+        return found, vol
 
     CALL_DATA.clear()   # call_data: CALLs followed by data their routine reads and skips
     CALL_DATA.update({int(k, 0): v for k, v in cfg.get('call_data', {}).items()})
@@ -1478,7 +1606,8 @@ def translate(cfg_file, out_dir, tape=None):
     VOLATILE.update(cfg.get('volatile', []))
     ONCE.clear()
     ONCE.update(b for first, last in cfg.get('run_once', []) for b in range(first, last + 1))
-    found, vol = discover(skool_code | {ISR, cfg['start']} | set(cfg.get('entry_points', [])))
+    vt_exit = {cfg['virtual_tape']['exit']} if 'exit' in cfg.get('virtual_tape', {}) else set()   # reached by the hook
+    found, vol = discover(skool_code | {ISR, cfg['start']} | set(cfg.get('entry_points', [])) | vt_exit)
     known_code = [a for a in found if a >= 0x4000]   # from the recipe's own seeds: the version check
     if start not in found:   # a snapshot taken somewhere else: its pc is one more seed
         found, vol = discover(set(found) | {start})
@@ -1540,6 +1669,14 @@ def translate(cfg_file, out_dir, tape=None):
     at = cfg.get('hiscore', {}).get('restore_at', [])
     for a in at if isinstance(at, list) else [at]:
         hooks[a] = f'{hooks[a]} hiscore_restore();' if a in hooks else 'hiscore_restore();'
+    # [virtual_tape] loader: the game's own tape loader (IX start, DE length) takes the next block of the virtual tape
+    # at once (spectrum.c vtape_load, carry set if loaded), then goes where its last RET would (exit), else returns
+    vt = cfg.get('virtual_tape', {})
+    if 'loader' in vt:
+        a = vt['loader']
+        back = f'pc = {vt["exit"]};' if 'exit' in vt else 'pc = pop();'
+        code = f'vtape_load(); {back} CHK(pc); goto dispatch;'
+        hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # tape_saves: the game saves and loads through the ROM's SA-BYTES / LD-BYTES (Elite's commander): spectrum.c
     # tape_save / tape_load do the block on "<game>.tap", past the PUSH of SA/LD-RET, then the ROM's return
     if cfg.get('tape_saves'):

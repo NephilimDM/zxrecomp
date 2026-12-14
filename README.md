@@ -49,6 +49,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Pentagram (Ultimate Play the Game, 1986)
 - Pssst (Ultimate Play the Game, 1983)
 - Pyjamarama (Mikro-Gen, 1984)
+- R-Type (Electric Dreams, 1988)
 - Saboteur! (Durell Software, 1985)
 - Saboteur II (Durell Software, 1987)
 - Sabre Wulf (Ultimate Play the Game, 1984)

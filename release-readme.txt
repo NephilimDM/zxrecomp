@@ -156,6 +156,9 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Elite (Firebird, 1985): the 48K original, "Elite (1985)(Firebird)[SoftLock].tzx" (side A; =
   "Elite (Europe)") and "[Lenslok].tzx" (side B), also the "(48K-128K)" .tap and [Lenslok] .tzx
   and the [a3] and [a4] .z80 (no Lenslok needed); not the "(128K)" re-release, another program
+- R-Type (Electric Dreams, 1988): "R-Type (1988)(Electric Dreams)" as .tzx (= "R-Type (Europe)"),
+  also its [a2] and [a3] .tzx; not the .tap nor the [a] .tzx, and no snapshot (the levels come
+  from the tape)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -168,6 +171,8 @@ In the games
 - PC keys match the Spectrum's (Shift = CAPS SHIFT, left Ctrl = SYMBOL SHIFT)
 - Saving to tape (Elite's commander): the game's own save goes to "<game>.tap" next to it, and
   loading reads it back, block after block as a tape would
+- Levels from the tape (R-Type): each level loads at once from the tape file the game was built
+  from, when the game asks for it
 - Joystick: a game controller (Xbox, PlayStation, Switch, 8BitDo and the others SDL knows; A
   is the bottom button whatever its label), or arrows + right Ctrl
 - Esc, or BACK + START on the controller: the menu (the game waits; START and BACK alone act
@@ -375,6 +380,13 @@ options then). Symbol Shift when docked saves or loads the commander: to "Elite.
 the game, a tape file emulators open too. Controller: stick rolls, dives and climbs, A or right
 trigger fires the laser, X fires a missile, Y targets it, B E.C.M., RB faster, LB slower,
 START = ENTER, BACK pauses. F4: space behind the 3D view, turning and sliding with the ship.
+
+R-Type: any key goes on at "REWIND SIDE 2" and "STOP TAPE" (the levels then load at once). The
+fire that starts a game picks the controls: 0 the keys 6 7 8 9 0 (left, right, down, up, fire),
+5 the keys 1-5, a Kempston joystick's, or the keys chosen with ENTER on the menu. Hold fire to
+charge the beam; SPACE sends the Force off or calls it back. Caps Shift + 1 pauses, Caps Shift
++ 2 goes on. Controller: stick or D-pad moves, A or right trigger fires (hold it to charge), B
+the Force.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
