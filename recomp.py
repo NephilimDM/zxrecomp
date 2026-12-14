@@ -682,15 +682,20 @@ def find_volatile(mem, found, smc):
     return frozenset(vol | VOLATILE)
 
 
+def spectrum_key(name, where):
+    """A Spectrum key's code, row * 8 + bit (spectrum.c keyrow), from its name."""
+    for r, row in enumerate(KEY_ROWS):
+        if str(name).upper() in row.split():
+            return r * 8 + row.split().index(str(name).upper())
+    sys.exit(f'{where}: unknown Spectrum key "{name}" (keys: {" ".join(KEY_ROWS)})')
+
+
 def pad_config(pad):
     """[pad] in game.toml -> (joystick index, per-button code: -1 fire, -2 nothing, -3 - i the joystick direction
     JOY_DIRS[i] (left, right, down, up: Pentagram's X = "down", its jump), else row*8+bit,
     key per joystick direction for joystick = "keys": row*8+bit, -2 nothing)."""
     def key(name):
-        for r, row in enumerate(KEY_ROWS):
-            if str(name).upper() in row.split():
-                return r * 8 + row.split().index(str(name).upper())
-        sys.exit(f'[pad]: unknown Spectrum key "{name}" (keys: {" ".join(KEY_ROWS)})')
+        return spectrum_key(name, '[pad]')
 
     if pad.get('joystick', 'kempston') not in JOYSTICKS:
         sys.exit(f'[pad] joystick must be one of {", ".join(JOYSTICKS)}')
@@ -1683,6 +1688,12 @@ def translate(cfg_file, out_dir, tape=None):
         for a, fn in ((0x04C6, 'tape_save'), (0x0562, 'tape_load')):
             code = f'{fn}(); pc = pop(); CHK(pc); goto dispatch;'
             hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [skip]: instruction -> {keys, to}: while one of the keys is held there (the controller's buttons press keys too),
+    # the game goes on at `to` instead (R-Type: fire skips the start-up's credits; verify.py's emulator does the same)
+    for k, v in cfg.get('skip', {}).items():
+        held = ' || '.join(f'key_down({spectrum_key(n, "[skip]")})' for n in v['keys'].split())
+        a, code = int(k, 0), f'if ({held}) {{ pc = {v["to"]}; CHK(pc); goto dispatch; }}'
+        hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [rumble]: instruction -> [kind, C condition]: the controller shakes there (spectrum.c rumble(), the menu's
     # Rumble); death: a life lost (strong, half a second), hit: a blow (short), blast: an explosion, a take-off
     kinds = {'death': 1, 'hit': 2, 'blast': 3}

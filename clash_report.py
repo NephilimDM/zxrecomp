@@ -55,6 +55,8 @@ def main():
     ap.add_argument('game')
     ap.add_argument('--frames', type=int, default=1500)
     ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--keys', help='a test exe\'s --input file instead of the random keys (R-Type: rtype_keys.py)')
+    ap.add_argument('--args', default='', help='more arguments for the exe ("--cheat 0 ...")')
     a = ap.parse_args()
     out = os.path.join(ROOT, 'build', a.game)
     with open(os.path.join(ROOT, 'games', a.game, 'game.toml'), 'rb') as f:
@@ -63,10 +65,12 @@ def main():
     if not os.path.exists(exe):
         sys.exit(f'build the trace version first: .\\build.ps1 {a.game} -Trace')
     v = cfg.get('verify', {})
-    keyfile = os.path.join(out, 'keys.bin')
-    with open(keyfile, 'wb') as f:
-        f.write(b''.join(key_script(a.frames, a.seed, v.get('start', '5'), v.get('avoid', '').split())))
-    res = subprocess.run([exe, '--test', str(a.frames), '--input', keyfile, '--report'], capture_output=True, text=True)
+    keyfile = os.path.abspath(a.keys) if a.keys else os.path.join(out, 'keys.bin')
+    if not a.keys:
+        with open(keyfile, 'wb') as f:
+            f.write(b''.join(key_script(a.frames, a.seed, v.get('start', '5'), v.get('avoid', '').split())))
+    res = subprocess.run([exe, '--test', str(a.frames), '--input', keyfile, '--report'] + a.args.split(),
+                         capture_output=True, text=True)
     if res.returncode:
         sys.exit(f'{exe} failed: {res.stderr.strip()}')
     rows = [list(map(lambda s: int(s, 16) if len(s) == 4 else int(s), r.split()[1:]))

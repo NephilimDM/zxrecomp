@@ -1749,6 +1749,7 @@ static int pad_get(XINPUT_GAMEPAD *g) {
     return 1;
 }
 static void press(int code) { keyrow[code >> 3] &= (uint8_t)~(1 << (code & 7)); }
+int key_down(int code) { return !(keyrow[code >> 3] & 1 << (code & 7)); }
 
 /* Pad controls the game never sees: BACK + START together = the menu (and back), right stick
  * left/right = previous/next shader, right stick click = colour clash fix (F3; the left stick's

@@ -21,7 +21,7 @@ import zlib
 from skoolkit.simulator import Simulator
 from skoolkit.cmiosimulator import CMIOSimulator
 from skoolkit.simtables import BIT
-from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC, T, IFF
+from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC, T, IFF, R
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
@@ -141,6 +141,16 @@ def vtape_loader(cfg, tape):
     return vt['loader'], load
 
 
+def skip_hooks(cfg, ports):
+    """[skip]: instruction -> (one of its keys held, go on at `to`), as recomp.py's hook."""
+    out = {}
+    for k, v in cfg.get('skip', {}).items():
+        codes = [key_code(n.upper()) for n in v['keys'].split()]
+        out[int(k, 0)] = (lambda codes=codes: any(not ports.rows[r] >> b & 1 for r, b in codes),
+                          lambda r, m, to=v['to']: r.__setitem__(PC, to))
+    return out
+
+
 def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, tape=None):
     """Simulator.run(interrupts=True), unrolled so we can stop at every frame."""
     regs = dict(start['registers'])
@@ -152,7 +162,10 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, 
     ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
     sim.set_tracer(ports)
     r, m, ops = sim.registers, sim.memory, sim.opcodes
+    hooks = skip_hooks(cfg, ports)
     loader, vtape_load = vtape_loader(cfg, tape)
+    if loader is not None:
+        hooks[loader] = (lambda: True, vtape_load)
     next_int = r[T] // FRAME_T * FRAME_T
     if r[T] >= next_int + INT_LEN:
         next_int += FRAME_T
@@ -161,11 +174,13 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, 
         pc = r[PC]
         if trace and trace[0] <= frame < trace[1]:
             tr.append(f'{pc:04x} {regs_line(r)} {r[T]}')
-        if pc == loader:   # as the exe's hook: the instruction's fetch (T, R) counted, its body left out
-            iff = r[IFF]
+        if pc in hooks and hooks[pc][0]():   # as the exe's hooks: the instruction's T-states and R counted, not its body
+            saved = list(r)
             ops[m[pc]]()
-            r[IFF] = iff
-            vtape_load(r, m)
+            t, rr = r[T], r[R]
+            r[:] = saved
+            r[T], r[R] = t, rr
+            hooks[pc][1](r, m)
         else:
             ops[m[pc]]()
         if r[T] >= next_int:

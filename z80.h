@@ -100,6 +100,7 @@ void io_out(uint16_t port, uint8_t v);
 void frame_end(void);
 void bad_pc(uint16_t a);
 void smc_hit(uint16_t a, uint8_t v);
+int key_down(int code);   /* [skip]: a Spectrum key held (row * 8 + bit), the controller's presses too */
 /* overlay (R-Type's levels): code that changes with the level loaded, one translation per version (recomp.py) */
 extern const int game_ovl_count;
 extern const uint16_t game_ovl_lo, game_ovl_hi;

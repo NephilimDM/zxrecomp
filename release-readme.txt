@@ -381,12 +381,12 @@ the game, a tape file emulators open too. Controller: stick rolls, dives and cli
 trigger fires the laser, X fires a missile, Y targets it, B E.C.M., RB faster, LB slower,
 START = ENTER, BACK pauses. F4: space behind the 3D view, turning and sliding with the ship.
 
-R-Type: any key goes on at "REWIND SIDE 2" and "STOP TAPE" (the levels then load at once). The
-fire that starts a game picks the controls: 0 the keys 6 7 8 9 0 (left, right, down, up, fire),
-5 the keys 1-5, a Kempston joystick's, or the keys chosen with ENTER on the menu. Hold fire to
-charge the beam; SPACE sends the Force off or calls it back. Caps Shift + 1 pauses, Caps Shift
-+ 2 goes on. Controller: stick or D-pad moves, A or right trigger fires (hold it to charge), B
-the Force.
+R-Type: fire (0, or A) skips the credits at the start; any key goes on at "REWIND SIDE 2" and
+"STOP TAPE" (the levels then load at once). The fire that starts a game picks the controls: 0
+the keys 6 7 8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joystick's, or the
+keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or
+calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
+A or right trigger fires (hold it to charge), B the Force.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
