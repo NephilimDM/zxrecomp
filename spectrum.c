@@ -2035,10 +2035,13 @@ static int state_load(int slot) {
     slot_path(slot, "", path);
     if ((d = read_file(path, &len)) == NULL) return 0;
     memcpy(&h, d, len >= (long)sizeof h ? sizeof h : 0);
-    if (len != (long)(sizeof h + state_size()) || memcmp(h.magic, "ZXST", 4) || h.version != 1 || h.game != state_game()
-        || h.size != state_size()) { free(d); return -1; }
+    uint32_t no_ay = state_size() - (uint32_t)(sizeof ay_r + sizeof ay_sel);   /* a slot saved by 0.4.5: all but the AY at the end */
+    if (len < (long)sizeof h || memcmp(h.magic, "ZXST", 4) || h.version != 1 || h.game != state_game()
+        || (h.size != state_size() && h.size != no_ay) || len != (long)(sizeof h + h.size)) { free(d); return -1; }
     const uint8_t *q = d + sizeof h;
-    for (size_t i = 0; i < STATE_BLOCKS; i++) { memcpy(state_blocks[i].p, q, state_blocks[i].n); q += state_blocks[i].n; }
+    size_t nb = h.size == no_ay ? STATE_BLOCKS - 2 : STATE_BLOCKS;
+    memset(ay_r, 0, sizeof ay_r); ay_sel = 0;
+    for (size_t i = 0; i < nb; i++) { memcpy(state_blocks[i].p, q, state_blocks[i].n); q += state_blocks[i].n; }
     free(d);
     Pair *r[] = { &af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy };
     for (int i = 0; i < 10; i++) r[i]->w = h.w[i];
