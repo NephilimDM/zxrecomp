@@ -228,6 +228,7 @@ static void pan_add(double *m, double s, double g) { m[0] += s * side(g, 0); m[1
 #define PAN_GLIDE 0.0045 /* a change of place while the speaker is up eased over about 5 ms: no click */
 static double pan_cur;
 static int64_t pan_t = -PAN_GAP, edge_t = -PAN_GAP;
+double audio_place[8];
 void audio_pan(double place) { pan_cur = place < -1 ? -1 : place > 1 ? 1 : place; pan_t = (int64_t)T; }
 uint8_t audio_mute;
 #define MAXNOTE 512

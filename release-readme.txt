@@ -191,9 +191,9 @@ In the games
   rocket as new sounds, and back to the beeper
 - IK+'s music and sounds on the 128K's AY chip, as on a 128K or a 48K with an AY interface (a plain
   48K plays nothing)
-- Stereo (off at first, in the menu or the launcher's options; 29 games): the sounds from
+- Stereo (off at first, in the menu or the launcher's options; 31 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 26 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 28 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie), and IK+'s AY channels left, middle and right. The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
@@ -386,7 +386,8 @@ R-Type: fire (0, or A) skips the credits at the start; any key goes on at "REWIN
 the keys 6 7 8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joystick's, or the
 keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or
 calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
-A or right trigger fires (hold it to charge), B the Force.
+A or right trigger fires (hold it to charge), B the Force. Stereo: the shots, hits and explosions
+from where they happen (the game has no music).
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

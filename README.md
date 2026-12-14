@@ -15,9 +15,9 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
 - The 128K's AY sound chip, for IK+'s music and sounds
-- Stereo: the sounds from where they happen on the screen, on the beeper too (in 26 games), and the synth's voices and drums spread left and right (off at first)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 28 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 30 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 33 games)
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 

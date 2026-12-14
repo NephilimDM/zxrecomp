@@ -69,6 +69,7 @@ int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at t
 extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */
 extern const unsigned char game_icon[];      /* game.ico in the exe); 0: none */
 extern const int game_audio;                 /* 1: game.toml has [audio] (F7: the music on an instrument) */
+extern double audio_place[8];               /* [audio] place: places kept for a pan later */
 void audio_pan(double place);                /* [audio] pan: where the sounds started from here come from */
 extern const int game_stereo;                /* 1: the Stereo option does something (recomp.stereo_of) */
 extern const int game_ay;                    /* 1: the AY chip at the 128K's ports ([audio] ay: IK+) */

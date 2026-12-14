@@ -1762,6 +1762,11 @@ def translate(cfg_file, out_dir, tape=None):
     # option, spectrum.c audio_pan: the beeper's, and an effect drawn at the same place), before the effects there
     for k, expr in audio.get('pan', {}).items():
         calls[int(k, 0)] = f'audio_pan((double)({expr})); ' + calls.get(int(k, 0), '')
+    # place: instruction -> [slot, C expression]: keeps a place in audio_place[slot] (0-7) for a pan later, for sounds
+    # asked for now and played later (R-Type's: a request picks one of three channels, which the interrupt plays),
+    # before the pans at the same place
+    for k, (slot, expr) in audio.get('place', {}).items():
+        calls[int(k, 0)] = f'audio_place[({slot}) & 7] = (double)({expr}); ' + calls.get(int(k, 0), '')
     # mute: those OUTs; mute_on / mute_off: every OUT in between (a routine other sounds share)
     region = {a: 'audio_muting = 1; ' for a in audio.get('mute_on', [])}
     region.update({a: 'audio_muting = 0; ' for a in audio.get('mute_off', [])})
