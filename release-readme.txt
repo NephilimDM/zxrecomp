@@ -387,7 +387,7 @@ the keys 6 7 8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joy
 keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or
 calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
 A or right trigger fires (hold it to charge), B the Force. Stereo: the shots, hits and explosions
-from where they happen (the game has no music).
+from where they happen (the game has no music). Rumble: the ship destroyed, a fully charged beam.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
