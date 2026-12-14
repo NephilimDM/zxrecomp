@@ -17,7 +17,12 @@ G = sys.argv[1]
 ROOT = os.path.dirname(os.path.abspath(__file__))
 B = os.path.join(ROOT, 'build', G) + '/'
 import glob
-lines = open((glob.glob(B + G + '.skool') + glob.glob(B + '*.skool'))[0], encoding='utf-8').read().splitlines()   # or the ctl's name
+import tomllib
+skools = glob.glob(B + G + '.skool') + glob.glob(B + '*.skool')   # or the ctl's name
+if not skools:   # a published disassembly: game.toml's skool (Elite's disasm/src/elite.skool)
+    cfg = tomllib.load(open(os.path.join(ROOT, 'games', G, 'game.toml'), 'rb'))
+    skools = [os.path.join(ROOT, 'games', G, cfg['skool'])]
+lines = open(skools[0], encoding='utf-8').read().splitlines()
 mem = open(B + 'memory.bin', 'rb').read()
 w = lambda a: mem[a] | mem[a + 1] << 8
 ins, kind, cur = [], {}, None   # instructions in order: (addr, text)

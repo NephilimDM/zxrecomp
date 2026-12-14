@@ -32,6 +32,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Cookie (Ultimate Play the Game, 1983)
 - Cyclone (Vortex Software, 1985)
 - Daley Thompson's Decathlon, day 1 and day 2 (Ocean Software, 1984)
+- Elite (Firebird, 1985)
 - Firelord (Hewson Consultants, 1986)
 - Frankie Goes to Hollywood (Ocean Software, 1985)
 - Head over Heels (Ocean, 1987)
@@ -96,6 +97,6 @@ FFmpeg (LGPL-2.1-or-later, only what MP4 videos need), Qt and PySide6 (LGPL-3.0)
 shader presets from libretro/slang-shaders (licences in each file). The Linux release also includes the GNU C Library's
 and the Linux kernel's headers and start files the games are built with (LGPL-2.1-or-later, GPL-2.0 with the Linux
 syscall note). Several recipes use instruction addresses from
-disassemblies made with SkoolKit by Richard Dymond and nzeemin.
+disassemblies made with SkoolKit by Richard Dymond, nzeemin and Rasmus M (Elite).
 
 ZX Recomp is not affiliated with the games' publishers or rights holders; the games' names belong to their owners.

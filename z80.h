@@ -60,6 +60,9 @@ extern const int game_bg_size[2];            /* a picture's size in Spectrum pix
 void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */
 extern const int game_clash_keep_bg;         /* [clash] keep_bg: lit pixels with no colour of their own: the cell's ink as the fix last saw it */
 extern const int game_bg_glide;             /* [backgrounds] glide: 0, placed there at once (no parallax) */
+extern const int game_bg_moves;             /* [backgrounds] move_at: the picture follows the game's motion (bg_move), wrapping both ways */
+extern const int game_bg_wrap_y;            /* [backgrounds] wrap_y: y wraps round too */
+void bg_move(double turn, double dx, double dy);   /* move_at: turn radians round the area's centre, slide dx, dy screen pixels */
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
 int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,
                                                        2 it shows the picture's pixel dx, dy away instead, 0 neither */
@@ -82,6 +85,7 @@ extern const int game_hiscore_hook;          /* 1: [hiscore] restore_at puts the
 void hiscore_restore(void);                  /* [hiscore] restore_at: the record kept in hiscore.bin back in memory, once */
 extern const int game_rumble;                /* 1: game.toml has [rumble] (the menu's Rumble) */
 void rumble(int kind);                       /* [rumble]: the controller shakes: 1 a life lost, 2 a blow, 3 a blast */
+void tape_save(void); void tape_load(void);  /* tape_saves: the ROM's SA-BYTES / LD-BYTES on "<game>.tap" (Elite) */
 extern const char *const game_help_pad[];    /* F1 help: what the controller does */
 void game_init(void);
 void z80_run(void);

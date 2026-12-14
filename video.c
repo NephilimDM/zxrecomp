@@ -294,11 +294,17 @@ static GLuint build(Shader *s) {
     return prog;
 }
 /* the bound texture (tex_w x tex_h), window u0,v0-u1,v1 of it (v0 = top row), over the viewport */
+static void draw_glsl_uv(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, const float uv[8]);
 static void draw_glsl(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h,
                       float u0, float v0, float u1, float v1) {
+    const float uv[8] = { u0, v1, u1, v1, u0, v0, u1, v0 };
+    draw_glsl_uv(s, frame, vw, vh, tex_w, tex_h, uv);
+}
+/* the same with each corner's texture coordinates (bottom left, bottom right, top left, top right): a turned window */
+static void draw_glsl_uv(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, const float uv[8]) {
     static const GLfloat mvp[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1 };   /* ortho 0..1 */
     static const GLfloat vtx[16] = { 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1 };
-    const GLfloat tcd[16] = { u0, v1, 0, 0, u1, v1, 0, 0, u0, v0, 0, 0, u1, v0, 0, 0 };
+    const GLfloat tcd[16] = { uv[0], uv[1], 0, 0, uv[2], uv[3], 0, 0, uv[4], uv[5], 0, 0, uv[6], uv[7], 0, 0 };
     static const GLfloat col[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
     static const char *const attr[3] = { "VertexCoord", "TexCoord", "COLOR" };
     const GLfloat *data[3] = { vtx, tcd, col };
@@ -555,12 +561,12 @@ void video_background(const VideoBackground *b) {
     if (!bg_tex) glGenTextures(1, &bg_tex);
     glBindTexture(GL_TEXTURE_2D, bg_tex);
     if (bg.img != bg_loaded) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bg.img_w, bg.img_h, 0, GL_BGRA, GL_UNSIGNED_BYTE, bg.img);
         bg_loaded = bg.img;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, bg.wrap_x ? 0x2901 /* GL_REPEAT */ : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, bg.wrap_y ? 0x2901 : GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, tex);
 }
 int video_background_hires(void) { return !list[cur].slang || list[cur].failed; }   /* a failed one falls back to Pixel */
@@ -662,7 +668,8 @@ void video_present(const uint32_t *pix, unsigned frame) {
             int bw = bg.w * vw / tex_w, bh = bg.h * vh / tex_h;
             glViewport(x0 + bg.x * vw / tex_w, y0 + (tex_h - bg.y - bg.h) * vh / tex_h, bw, bh);
             glBindTexture(GL_TEXTURE_2D, bg_tex);
-            draw_glsl(&list[0], frame, bw, bh, bg.img_w, bg.img_h, bg.u0, bg.v0, bg.u1, bg.v1);
+            if (bg.turned) draw_glsl_uv(&list[0], frame, bw, bh, bg.img_w, bg.img_h, bg.uv);
+            else draw_glsl(&list[0], frame, bw, bh, bg.img_w, bg.img_h, bg.u0, bg.v0, bg.u1, bg.v1);
             for (int i = 0; i < bg.patches; i++) {   /* a frame pixel is (u1 - u0) / w of the image */
                 const VideoPatch *p = &bg.patch[i];
                 float du = (bg.u1 - bg.u0) / bg.w, dv = (bg.v1 - bg.v0) / bg.h;

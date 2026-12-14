@@ -153,6 +153,9 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Cyclone (Vortex Software, 1985): "Cyclone (1985)(Vortex)" as .tzx, .tap or .z80, also the
   Sinclair User covertape, its [a] .tzx and [a4] .z80 (not its sides A and B nor the other [a]
   dumps: their code differs)
+- Elite (Firebird, 1985): the 48K original, "Elite (1985)(Firebird)[SoftLock].tzx" (side A; =
+  "Elite (Europe)") and "[Lenslok].tzx" (side B), also the "(48K-128K)" .tap and [Lenslok] .tzx
+  and the [a3] and [a4] .z80 (no Lenslok needed); not the "(128K)" re-release, another program
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -163,6 +166,8 @@ In the games
 - The real 48K's timing, the screen's memory contention included: the games run and slow down
   as on the original, and the border's colour changes show where the beam was (stripes, flashes)
 - PC keys match the Spectrum's (Shift = CAPS SHIFT, left Ctrl = SYMBOL SHIFT)
+- Saving to tape (Elite's commander): the game's own save goes to "<game>.tap" next to it, and
+  loading reads it back, block after block as a tape would
 - Joystick: a game controller (Xbox, PlayStation, Switch, 8BitDo and the others SDL knows; A
   is the bottom button whatever its label), or arrows + right Ctrl
 - Esc, or BACK + START on the controller: the menu (the game waits; START and BACK alone act
@@ -359,6 +364,18 @@ Cyclone: the menu starts on 4 Kempston (1 information, 2 keyboard, 3 Interface I
 Controller: stick turns, climbs and dives, A or right trigger flies forward, B changes the view,
 X the map, START = 6. F4: a painted sea with moving waves under the islands.
 
+Elite: Y loads a commander, any other key starts a new one (Jameson); then SPACE plays on the
+keyboard, fire or the stick left on the controller. Keys: N/M roll, S/X dive and climb,
+SPACE/Symbol Shift (left Ctrl) faster/slower, A laser, T target and F fire a missile, U unarm
+it, E E.C.M., W energy bomb, Q escape capsule, C docking computer, 1-4 the views (docked: 1
+launch, 2 buy, 3 sell, 4 equip), H hyperspace (G then H: to the next galaxy), J torus jump,
+I/O the charts, D distance, B home the cursor, P data on a system, K market, L status, ENTER
+inventory, R find a planet. Caps Shift pauses (SPACE goes on; R, D, K, Y, B, Q, S are the
+options then). Symbol Shift when docked saves or loads the commander: to "Elite.tap" next to
+the game, a tape file emulators open too. Controller: stick rolls, dives and climbs, A or right
+trigger fires the laser, X fires a missile, Y targets it, B E.C.M., RB faster, LB slower,
+START = ENTER, BACK pauses. F4: space behind the 3D view, turning and sliding with the ship.
+
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
 
@@ -401,7 +418,7 @@ Included software and licences
   Jet Set Willy, Skool Daze and Back to Skool by Richard Dymond
   (https://github.com/skoolkid/manicminer, https://github.com/skoolkid/jetsetwilly,
   https://github.com/skoolkid/skooldaze and https://github.com/skoolkid/backtoskool,
-  CC BY-SA 3.0).
+  CC BY-SA 3.0); Elite's from Rasmus M's (https://github.com/Rasmus-M/elite-skoolkit).
 - Shaders (Scanlines, CRT Light, CRT TV, CRT Guest Advanced, CRT Royale, Smooth): presets
   from libretro/slang-shaders, licences in each file (GPL-2.0-or-later, MIT, public domain).
   Source: https://github.com/libretro/slang-shaders

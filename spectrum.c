@@ -852,6 +852,15 @@ typedef struct { uint32_t *img, *small; int w, h; } Background;   /* small: game
 static Background bgs[MAXBG];
 static int bg_on, bg_last = -1;
 static float bg_x, bg_y;
+static float bg_turn, bg_cx, bg_cy;   /* move_at (Elite): the picture's angle, and its point at the area's centre */
+void bg_move(double turn, double dx, double dy) {   /* the game's own motion, one step: the content turns round the
+                                                       area's centre and slides dx, dy on the screen */
+    float c = (float)cos(bg_turn), sn = (float)sin(bg_turn);
+    bg_cx -= (float)(c * dx - sn * dy);
+    bg_cy -= (float)(sn * dx + c * dy);
+    bg_turn += (float)turn;
+    if (bg_turn > 6.2831853f) bg_turn -= 6.2831853f; else if (bg_turn < 0) bg_turn += 6.2831853f;
+}
 static VideoBackground bg_view;   /* for video.c; img NULL: none */
 /* A QOI image (qoiformat.org) of len bytes at q into b->img (0xAARRGGBB, top row first; a background's alpha is
  * always 255, the bezel's is its window): 1 if done */
@@ -946,7 +955,7 @@ static void place_background(void) {   /* after drawing the frame */
     static uint8_t plain[24][32];   /* empty_cells: the cells of one transparent colour this frame */
     const Background *b;
     VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
-    float dx;
+    float dx, rc = (float)cos(bg_turn), rs = (float)sin(bg_turn);
     bg_view.img = NULL;
     if (cur < 0 || cur >= MAXBG || !bgs[cur].img) {
         bg_last = -1;
@@ -957,8 +966,11 @@ static void place_background(void) {   /* after drawing the frame */
     tmask = game_bg_transparent();
     game_bg_scroll(&tx, &ty);
     tx = (tx % sw + sw) % sw;
-    ty = ty > sh - ah ? sh - ah : ty;
-    if (ty < 0) ty = 0;
+    if (game_bg_wrap_y) ty = (ty % sh + sh) % sh;
+    else {
+        ty = ty > sh - ah ? sh - ah : ty;
+        if (ty < 0) ty = 0;
+    }
     if (cur != bg_last || !game_bg_glide) { bg_x = (float)tx; bg_y = (float)ty; bg_last = cur; }
     dx = tx - bg_x;   /* the short way round */
     if (dx > sw / 2) dx -= sw; else if (dx < -sw / 2) dx += sw;
@@ -1045,6 +1057,13 @@ static void place_background(void) {   /* after drawing the frame */
             if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3) show = 0;   /* 3: shows anyway */
             if (show) {
                 int u = ((int)(bg_x + 0.5f) + x - ax) % sw, v = (int)(bg_y + 0.5f) + y - ay;
+                if (game_bg_moves) {   /* turned round the area's centre (rx, ry from it), wrapping both ways */
+                    float rx = x - ax - aw * 0.5f, ry = y - ay - ah * 0.5f;
+                    u = (int)floor(bg_cx + rc * rx - rs * ry);
+                    v = (int)floor(bg_cy + rs * rx + rc * ry);
+                    u = (u % sw + sw) % sw;
+                    v = (v % sh + sh) % sh;
+                } else if (game_bg_wrap_y) v = (v % sh + sh) % sh;
                 if (hole == 1) continue;   /* the paper stays, opaque */
                 if (hole == 2) {           /* the picture's part hx, hy away */
                     u = ((u + hx) % sw + sw) % sw;
@@ -1063,6 +1082,17 @@ static void place_background(void) {   /* after drawing the frame */
     if (hires && cx1 > cx0 && cy1 > cy0) {
         bg_view = (VideoBackground){ b->img, b->w, b->h, sw > aw, (bg_x + cx0 - ax) / sw, (bg_y + cy0 - ay) / sh,
                                      (bg_x + cx1 - ax) / sw, (bg_y + cy1 - ay) / sh, cx0, cy0, cx1 - cx0, cy1 - cy0 };
+        bg_view.wrap_y = game_bg_wrap_y;
+        if (game_bg_moves) {   /* the window's corners turned: bottom left, bottom right, top left, top right */
+            const int px[4] = { cx0, cx1, cx0, cx1 }, py[4] = { cy1, cy1, cy0, cy0 };
+            bg_view.turned = 1;
+            bg_view.wrap_x = 1;
+            for (int k = 0; k < 4; k++) {
+                float rx = px[k] - ax - aw * 0.5f, ry = py[k] - ay - ah * 0.5f;
+                bg_view.uv[2 * k] = (bg_cx + rc * rx - rs * ry) / sw;
+                bg_view.uv[2 * k + 1] = (bg_cy + rs * rx + rc * ry) / sh;
+            }
+        }
         bg_view.patches = npatch;
         memcpy(bg_view.patch, patch, npatch * sizeof *patch);
     }
@@ -2054,6 +2084,56 @@ static int state_load(int slot) {
     memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
     bg_last = -1;   /* the background goes where the state's is at once, no glide */
     return 1;
+}
+/* game.toml tape_saves (Elite's commander): what the game saves through the ROM's SA-BYTES and loads through
+ * LD-BYTES goes to "<game>.tap" next to the exe, a TAP file (emulators open it). recomp.py hooks $04C6 and $0562,
+ * past SA-BYTES' and LD-BYTES' PUSH of SA/LD-RET (both entries come there): the whole block at once, then the
+ * ROM's own return. Carry set: done. Loads take the file's blocks in turn; past the last one a load fails and the
+ * next starts again at the first, as a tape rewound. */
+static long tape_pos;
+static const char *tape_name(char *path) {
+    const char *n = path;
+    video_own_file(".tap", "tape.tap", path);
+    for (const char *p = path; *p; p++) if (*p == '/' || *p == '\\') n = p + 1;
+    return n;
+}
+void tape_save(void) {   /* A the flag byte, IX the start, DE the length */
+    char path[MAX_PATH], s[MAX_PATH + 16];
+    const char *name = tape_name(path);
+    uint16_t n = rDE, a = rIX;
+    uint8_t sum = rA, h[3] = { (uint8_t)(n + 2), (uint8_t)((n + 2) >> 8), rA };
+    FILE *f = fopen(path, "ab");
+    int ok = f != NULL && fwrite(h, 1, 3, f) == 3;
+    for (uint16_t i = 0; ok && i < n; i++) { uint8_t b = mem[(uint16_t)(a + i)]; sum ^= b; ok = fputc(b, f) != EOF; }
+    ok = ok && fputc(sum, f) != EOF;
+    if (f && fclose(f)) ok = 0;
+    snprintf(s, sizeof s, ok ? "Saved in %s" : "%s could not be written", name);
+    toast_show(s);
+    if (ok) { rIX = (uint16_t)(a + n); rDE = 0; rF |= 1; } else rF &= (uint8_t)~1;
+}
+void tape_load(void) {   /* A' the flag byte, carry' load (else verify), IX the start, DE the length */
+    char path[MAX_PATH];
+    uint8_t flag = af2.b.h, load = af2.b.l & 1, *d;
+    long len = 0;
+    int ok = 0;
+    tape_name(path);
+    if ((d = read_file(path, &len)) != NULL && tape_pos + 2 <= len) {
+        long n = d[tape_pos] | d[tape_pos + 1] << 8, p = tape_pos + 2;
+        tape_pos = p + n;
+        if (n >= 2 && tape_pos <= len && d[p] == flag && n - 2 == rDE) {
+            uint8_t sum = 0;
+            for (long i = 0; i < n; i++) sum ^= d[p + i];
+            ok = sum == 0;
+            for (long i = 0; ok && i < rDE; i++) {
+                uint16_t a = (uint16_t)(rIX + i);
+                if (!load) ok = mem[a] == d[p + 1 + i];
+                else if (a >= 0x4000) mem[a] = d[p + 1 + i];
+            }
+            if (ok) { rIX = (uint16_t)(rIX + rDE); rDE = 0; }
+        }
+    } else tape_pos = 0;   /* past the last block, or no file */
+    free(d);
+    if (ok) rF |= 1; else rF &= (uint8_t)~1;
 }
 int state_do(uint16_t ret) {   /* irq, at a frame's end: 1 goes on at pc (a state loaded) */
     char s[40];

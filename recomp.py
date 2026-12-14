@@ -439,6 +439,7 @@ def calc_returns(mem, p):
 
 CALL_DATA = {}   # game.toml call_data: routine -> bytes of data after each CALL to it (the routine skips them)
 VOLATILE = set()   # [volatile]: operand bytes the program rewrites through a pointer (read at run time)
+ONCE = set()       # run_once: bytes of code that runs once and then holds data, which the program may write
 # [redirect]: an address the game copies code to at run time, one of several routines (an input routine):
 # CALLs and JPs to it run the source instead, a C expression -> its address;
 # 'sources' are all it can be, explored as code
@@ -650,7 +651,7 @@ def find_volatile(mem, found, smc):
             writes |= ins.writes
     vol = set()
     for w in sorted(writes):
-        if w < 0x4000:
+        if w < 0x4000 or w in ONCE:
             continue
         for a, off, ins in owners.get(w, []):
             if off in ins.ops:
@@ -833,6 +834,11 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # glide = false: the picture placed at the scroll's corner at once, frame by frame (Cyclone's sea, in the
            # map's 8-pixel steps), not gliding there (parallax)
            f'const int game_bg_glide = {int(bg.get("glide", True))};',
+           # move_at: instructions where the picture follows the game's own motion (Elite's starfield): turn (C
+           # expression, radians) rotates it round the area's centre, move = [dx, dy] (Spectrum pixels) slides it on the
+           # screen; with them the picture wraps both ways and scroll is not used. wrap_y: y wraps too (not with move_at)
+           f'const int game_bg_moves = {int(bool(bg.get("move_at")))};',
+           f'const int game_bg_wrap_y = {int(bool(bg.get("wrap_y") or bg.get("move_at")))};',
            # [[backgrounds.hole]]: while when holds, the paper of these runs of pixels hides the picture
            # (1), or with from = [dx, dy] shows the picture's part that far away instead (2), or with show = true
            # shows it even where fill does not reach (3); the first wins
@@ -972,6 +978,50 @@ def sprite_on(mem, icon, addr):
             and bool((mem[tab + mem[at(x, y)]] if tab is not None else mem[at(x, y)]) & (0x80 >> x % 8)) != inv}
 
 
+def wireframe_frames(mem, walk):
+    """[walk] wireframe = blueprint address, or [table, n] (Elite's: vertex count at +3, edges +4, faces +5, offsets to them at +$0C/
+    +$0E/+$10; a vertex x, y, z magnitudes then signs in bits 7-5 of its 4th byte, an edge its two vertices at +1/+2
+    and its faces in the nybbles of +3, a face its normal as a vertex's): `frames` pictures of the ship turning round
+    (yaw), tilted by `tilt` radians, the edges of the faces turned towards the viewer only, fitted to width x height."""
+    import math
+    word = lambda a: mem[a] | mem[a + 1] << 8
+    b = walk['wireframe']   # [table, n]: the n-th of the game's blueprint table (4 bytes an entry: JP addr, ...)
+    if isinstance(b, list):   # Elite's: its tapes put the blueprints at different addresses
+        b = word(b[0] + 4 * b[1] + 1)
+    def point(a):
+        sg = mem[a + 3]
+        return tuple(-mem[a + i] if sg & (0x80 >> i) else mem[a + i] for i in range(3))
+    verts = [point(b + word(b + 0x0C) + 6 * i) for i in range(mem[b + 3])]
+    edges = [(mem[e + 1], mem[e + 2], mem[e + 3] & 15, mem[e + 3] >> 4) for e in (b + word(b + 0x0E) + 4 * i for i in range(mem[b + 4]))]
+    faces = [point(b + word(b + 0x10) + 4 * i) for i in range(mem[b + 5])]
+    w, h, n, tilt = walk['width'] * 8, walk['height'], walk.get('frames', 8), walk.get('tilt', 0.35)
+    def turn(p, yaw):
+        x, y, z = p
+        x, z = x * math.cos(yaw) + z * math.sin(yaw), -x * math.sin(yaw) + z * math.cos(yaw)
+        y, z = y * math.cos(tilt) - z * math.sin(tilt), y * math.sin(tilt) + z * math.cos(tilt)
+        return x, y, z
+    size = max(max(abs(c) for c in v[:2] + (v[2],)) for v in verts) or 1
+    scale = min(w, h * 2) / 2.2 / size   # the ship is wide: it fills the width
+    ons = []
+    for k in range(n):
+        yaw = math.pi / 2 + 2 * math.pi * k / n   # side on first, nose right
+        pv = [turn(v, yaw) for v in verts]
+        seen = [turn(f, yaw)[2] < 0 for f in faces]   # its normal towards the viewer (looking along +z)
+        on = set()
+        for v1, v2, f1, f2 in edges:
+            if not (f1 < len(seen) and seen[f1]) and not (f2 < len(seen) and seen[f2]):
+                continue
+            (x1, y1, _), (x2, y2, _) = pv[v1], pv[v2]
+            steps = int(max(abs(x2 - x1), abs(y2 - y1)) * scale) + 1
+            for t in range(steps + 1):
+                x = round(w / 2 + (x1 + (x2 - x1) * t / steps) * scale)
+                y = round(h / 2 - (y1 + (y2 - y1) * t / steps) * scale)
+                if 0 <= x < w and 0 <= y < h:
+                    on.add((x, y))
+        ons.append(on)
+    return ons
+
+
 def write_walk(out_dir, mem, cfg):
     """[walk] in game.toml: the game's character walking right, its frames in order (addresses; the sprite's other
     fields as [icon]'s unless given) -> walk.png, the frames side by side, for Big Picture (it mirrors them to walk
@@ -980,6 +1030,14 @@ def write_walk(out_dir, mem, cfg):
     if 'walk' not in cfg:
         return
     walk = {**cfg.get('icon', {}), **cfg['walk']}
+    if 'wireframe' in walk:   # a ship of Elite's blueprints, turning: no sprite of its own (wireframe_frames)
+        ons = wireframe_frames(mem, walk)
+        frames = list(range(len(ons)))
+        w, h = walk['width'] * 8, walk['height']
+        ink = bytes(PALETTE[walk.get('ink', 15)]) + b'\xff'
+        rgba = b''.join(ink if (x % w, y) in ons[x // w] else b'\0\0\0\0' for y in range(h) for x in range(w * len(frames)))
+        put(out_dir, 'walk.png', png(w * len(frames), rgba, h))
+        return
     parts = walk.get('parts')   # frames of several sprites each (Knight Lore's Sabreman: legs, then body over them)
     frames = [fr[0][0] for fr in parts] if parts else walk['frames']
     widths = walk.get('widths', [walk['width']] * len(frames))   # bytes a row, frame by frame (Jetpac's 2 or 3)
@@ -1418,6 +1476,8 @@ def translate(cfg_file, out_dir, tape=None):
     REDIRECT.update({int(k, 0): v for k, v in cfg.get('redirect', {}).items()})
     VOLATILE.clear()
     VOLATILE.update(cfg.get('volatile', []))
+    ONCE.clear()
+    ONCE.update(b for first, last in cfg.get('run_once', []) for b in range(first, last + 1))
     found, vol = discover(skool_code | {ISR, cfg['start']} | set(cfg.get('entry_points', [])))
     known_code = [a for a in found if a >= 0x4000]   # from the recipe's own seeds: the version check
     if start not in found:   # a snapshot taken somewhere else: its pc is one more seed
@@ -1463,6 +1523,12 @@ def translate(cfg_file, out_dir, tape=None):
         hooks.update({a: 'cells_draw(rDE, rIX, rA);' for a in cells['draw']})
     # [backgrounds] on / off: the game's phase for select (bg_phase), e.g. on the ski slope only;
     # phase: what it becomes at the on instructions (a C expression, 1 by default), e.g. the room
+    # [backgrounds] move_at: the picture turns and slides with the game's own motion there (spectrum.c bg_move)
+    bgm = cfg.get('backgrounds', {})
+    for a in bgm.get('move_at', []):
+        mv = bgm.get('move', ['0', '0'])
+        code = f'bg_move((double)({bgm.get("turn", "0")}), (double)({mv[0]}), (double)({mv[1]}));'
+        hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     for key, code in (('on', f'bg_phase = (int)({cfg.get("backgrounds", {}).get("phase", "1")});'), ('off', 'bg_phase = 0;')):
         for a in cfg.get('backgrounds', {}).get(key, []):
             hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
@@ -1474,6 +1540,12 @@ def translate(cfg_file, out_dir, tape=None):
     at = cfg.get('hiscore', {}).get('restore_at', [])
     for a in at if isinstance(at, list) else [at]:
         hooks[a] = f'{hooks[a]} hiscore_restore();' if a in hooks else 'hiscore_restore();'
+    # tape_saves: the game saves and loads through the ROM's SA-BYTES / LD-BYTES (Elite's commander): spectrum.c
+    # tape_save / tape_load do the block on "<game>.tap", past the PUSH of SA/LD-RET, then the ROM's return
+    if cfg.get('tape_saves'):
+        for a, fn in ((0x04C6, 'tape_save'), (0x0562, 'tape_load')):
+            code = f'{fn}(); pc = pop(); CHK(pc); goto dispatch;'
+            hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [rumble]: instruction -> [kind, C condition]: the controller shakes there (spectrum.c rumble(), the menu's
     # Rumble); death: a life lost (strong, half a second), hit: a blow (short), blast: an explosion, a take-off
     kinds = {'death': 1, 'hit': 2, 'blast': 3}

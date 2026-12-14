@@ -14,7 +14,9 @@ void video_present(const uint32_t *pix, unsigned frame);  /* pixels with alpha 0
 #define VIDEO_PATCHES 1024   /* Alien 8: four doors, ~330 runs of hole a frame */
 typedef struct { short x, y, w, dx, dy; } VideoPatch;
 typedef struct { const uint32_t *img; int img_w, img_h, wrap_x; float u0, v0, u1, v1; int x, y, w, h;
-                 int patches; VideoPatch patch[VIDEO_PATCHES]; } VideoBackground;
+                 int patches; VideoPatch patch[VIDEO_PATCHES];
+                 int wrap_y, turned; float uv[8]; } VideoBackground;   /* turned: uv, the window's corners (bottom left,
+                                                                          bottom right, top left, top right), instead of u0-v1 */
 void video_background(const VideoBackground *bg);
 int video_background_hires(void);   /* 1: the current shader draws it; 0: put it in the frame yourself */
 void video_select(int step);                         /* +1 next shader, -1 previous, 0 rescan folder */
