@@ -159,6 +159,16 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - R-Type (Electric Dreams, 1988): "R-Type (1988)(Electric Dreams)" as .tzx (= "R-Type (Europe)"),
   also its [a2] and [a3] .tzx; not the .tap nor the [a] .tzx, and no snapshot (the levels come
   from the tape)
+- Dizzy (Code Masters, 1987): "Dizzy - The Ultimate Cartoon Adventure (1987)(Code Masters)" as
+  .tap (= "Dizzy - The Ultimate Cartoon Adventure (Europe)"), also its (128K) .z80 and two hacked
+  .tap releases ([h Aleksandr Poryadin], [h Atossoft])
+- Treasure Island Dizzy (Code Masters, 1988): "Dizzy 2 - Treasure Island Dizzy (1989)(Code
+  Masters)(48K-128K)" as its [a], [a2] or [a3] .tzx (= "Dizzy II - Treasure Island Dizzy
+  (Europe)"), also the (128K) .tap and the (48K-128K) .z80 snapshots (those without the 128K's
+  music: no AY); not the main .tzx
+- Fantasy World Dizzy (Code Masters, 1989): "Dizzy 3 - Fantasy World Dizzy (1989)(Code
+  Masters)(48K-128K)" as .tzx (= "Dizzy III - Fantasy World Dizzy (Europe)"), also its [a] and
+  [a2] .tzx and the (128K) .tap; no snapshot
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -187,15 +197,19 @@ In the games
   Esc or B back to the menu)
 - F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on)
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
-  Egg's tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
+  Egg's tunes, the first two Dizzy games' title tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
 - IK+'s music and sounds on the 128K's AY chip, as on a 128K or a 48K with an AY interface (a plain
   48K plays nothing)
-- Stereo (off at first, in the menu or the launcher's options; 31 games): the sounds from
+- Treasure Island Dizzy's and Fantasy World Dizzy's 128K music on the AY chip: the menu's Music
+  (or F7) goes Beeper, Synth (Treasure Island Dizzy's title tune) and AY; with AY the game plays
+  its music as on a 128K. Turned to AY during a game, the music starts with its next tune
+- Stereo (off at first, in the menu or the launcher's options; 34 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 28 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 30 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
-  The Trap Door, Zombie Zombie), and IK+'s AY channels left, middle and right. The music stays in
+  The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
+  left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
   Skool Daze; Cyclone's sea moves with its waves), on and off with F4 or in the menu
@@ -388,6 +402,26 @@ keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends th
 calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
 A or right trigger fires (hold it to charge), B the Force. Stereo: the shots, hits and explosions
 from where they happen (the game has no music). Rumble: the ship destroyed, a fully charged beam.
+Dizzy: SPACE starts; Z X left and right, SPACE jumps, ENTER picks up, drops or uses; P pauses (P
+again goes on), Q goes back to the title. Also the keys 5 8 7 0, or a Kempston joystick after K on
+the title. Controller: stick or D-pad moves, A jumps (and starts), B picks up, drops or uses, BACK
+pauses. F3: Dizzy and the things each in their own colour, Dizzy whole in front of what he walks
+past. F4: Katmandu by night behind the rooms (the forest, the mines, above the clouds, the
+insides). F7: the title tune on a synth. Stereo: the steps and the things from where they happen,
+the tune's two voices apart. Rumble: a life lost.
+Treasure Island Dizzy: the key that starts the game picks the controls: ENTER the keys Z X (left,
+right), SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses
+them); K a Kempston joystick. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
+and B starts. F3: Dizzy keeps his white in front of the palms and the rocks, the things their own
+colours. F4: the island by day behind the rooms (the coast with a pirate ship, under the sea, the
+caves). F7: Beeper, Synth (the title tune) or AY (the 128K's music). Stereo: the steps from where
+Dizzy is, the title tune's voices apart, the AY's channels. Rumble: a life lost.
+Fantasy World Dizzy: SPACE or fire starts and picks the controls: SPACE the keys Z X (left, right),
+SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses them); a
+Kempston's fire the Kempston. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
+and B starts. F3: Dizzy and the things each in their own colour. F4: the kingdom by day behind the
+rooms (the dungeon, the hills with a castle, the sky, the market square's plain). F7: Beeper or AY
+(the 128K's music; the 48K has no tune). Stereo: the AY's channels. Rumble: a life lost.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

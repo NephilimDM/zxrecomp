@@ -25,7 +25,7 @@ from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
-from recomp import KEY_ROWS, virtual_tape  # noqa: E402
+from recomp import KEY_ROWS, bank_block, virtual_tape  # noqa: E402
 
 FRAME_T, INT_LEN = 69888, 32
 
@@ -48,8 +48,17 @@ class Ports:
                 v &= self.rows[r]
         return v | 0xE0
 
+    bank = None   # [bank] with --music ay: (its page, the 16K not paged in, the memory, [paged in])
+
     def write_port(self, registers, port, value, *args):
-        pass
+        if self.bank and not port & 0x8002:   # OUT $7FFD: the bank in or out at $C000, as spectrum.c bank_page
+            page, other, m, state = self.bank
+            want = (value & 7) == page
+            if want != state[0]:
+                t = bytes(m[0xC000:0x10000])
+                m[0xC000:0x10000] = other
+                other[:] = t
+                state[0] = want
 
 
 def key_code(name):
@@ -151,7 +160,7 @@ def skip_hooks(cfg, ports):
     return out
 
 
-def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, tape=None):
+def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, tape=None, ay=False):
     """Simulator.run(interrupts=True), unrolled so we can stop at every frame."""
     regs = dict(start['registers'])
     regs['PC'] = start['start']
@@ -160,6 +169,12 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, 
     if sim_cls is CMIOSimulator:
         plain_bit_hl(sim)
     ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
+    if ay and cfg.get('bank'):   # the Music option on AY: the game's 128K flag on, its bank paged by OUT $7FFD
+        sim.memory[cfg['bank']['flag']] = 1
+        other = bytearray(0x4000)
+        b = bank_block(cfg, tape)
+        other[:len(b)] = b
+        ports.bank = (cfg['bank']['page'], other, sim.memory, [False])
     sim.set_tracer(ports)
     r, m, ops = sim.registers, sim.memory, sim.opcodes
     hooks = skip_hooks(cfg, ports)
@@ -212,9 +227,12 @@ def main():
     ap.add_argument('--frames', type=int, default=300)
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--no-contention', action='store_true', help='both without the ULA\'s contention')
+    ap.add_argument('--music', help='ay: the Music option on AY (the [bank] games: their 128K branches and bank)')
     ap.add_argument('--keys', help='a test exe\'s --input file instead of the random keys (R-Type: rtype_keys.py)')
     a = ap.parse_args()
     sim_cls, extra = (Simulator, ('--no-contention',)) if a.no_contention else (CMIOSimulator, ())
+    if a.music:
+        extra += ('--music', a.music)
     out = os.path.join(ROOT, 'build', a.game)
     with open(os.path.join(ROOT, 'games', a.game, 'game.toml'), 'rb') as f:
         cfg = tomllib.load(f)
@@ -235,7 +253,7 @@ def main():
 
     got, _ = run_exe(os.path.join(out, f'{a.game}-test.exe'), a.frames, keyfile, extra=extra)
     tape = os.path.join(ROOT, 'games', a.game, cfg['tape']) if 'tape' in cfg else None
-    want, _ = reference(bytearray(image), cfg, start, a.frames, keys, sim_cls=sim_cls, tape=tape)
+    want, _ = reference(bytearray(image), cfg, start, a.frames, keys, sim_cls=sim_cls, tape=tape, ay=a.music == 'ay')
     bad = next((i for i, (g, w) in enumerate(zip(got, want)) if g != w), None)
     if bad is None and len(got) == len(want):
         print(f'OK: {len(want)} frames identical (RAM CRC, registers, T-states)')
@@ -248,7 +266,7 @@ def main():
         sys.exit(f'for the instruction trace build with: .\\build.ps1 {a.game} -Trace')
     span = (bad, bad + 1)
     _, tg = run_exe(exe, bad + 1, keyfile, span, extra)
-    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span, sim_cls, tape)
+    _, tw = reference(bytearray(image), cfg, start, bad + 1, keys, span, sim_cls, tape, a.music == 'ay')
     for i, (g, w) in enumerate(zip(tg, tw)):
         if g != w:
             print('     pc   af   bc   de   hl   ix   iy   sp  T')

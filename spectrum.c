@@ -156,7 +156,9 @@ int sdl_load(void) {
 }
 void bad_pc(uint16_t a) {
     char s[128];
-    if (ovl_cur && a >= game_ovl_lo && a <= game_ovl_hi)   /* find_entries.ps1 reads both */
+    if (bank_in && a >= 0xC000)   /* find_entries.ps1 reads the three */
+        sprintf(s, "No translated code at $%04X in the bank.\nAdd it to [bank] entries in game.toml.", a);
+    else if (ovl_cur && a >= game_ovl_lo && a <= game_ovl_hi)
         sprintf(s, "No translated code at $%04X in overlay %d.\nAdd 0x%X%04X to overlay_entries in game.toml.", a, ovl_cur, ovl_cur, a);
     else
         sprintf(s, "No translated code at $%04X.\nAdd it to entry_points in game.toml.", a);
@@ -183,6 +185,7 @@ int ovl_code(uint16_t a) {
 }
 void smc_hit(uint16_t a, uint8_t v) {
     char s[160];
+    if (bank_in && a >= 0xC000 && !(game_bank_map[(a - 0xC000) >> 3] >> (a & 7) & 1)) return;   /* the bank's data */
     sprintf(s, "The program rewrote its own code at $%04X (with $%02X).\nList it under [smc] in game.toml.", a, v);
     die(s);
 }
@@ -209,6 +212,7 @@ void trace(uint16_t a) {
 enum { INSTR_BEEPER, INSTR_PIANO, INSTR_SYNTH, INSTR_GUITAR, INSTRUMENTS };
 static const char *const instr_names[INSTRUMENTS] = { "beeper", "piano", "synth", "guitar" };
 static int instrument;
+static int ay_music;   /* [bank]: the Music option on AY: the game's 128K flag on, its music on the AY */
 /* the Stereo option (the game's menu, its ini, the launcher; off at first: one speaker, as the Spectrum's): the voices
  * of one [audio] notes entry spread across and the drums placed as on a record, the beeper in the middle; the user,
  * 2026-12-13: 60% of the way to each side, then 70% for everything, then the beeper 80% and the synth 70% */
@@ -594,10 +598,43 @@ static void border_map(void) {   /* frame_end: the frame that ended */
     memmove(bev_c, bev_c + k, (nbev - k) * sizeof *bev_c);
     nbev -= k;
 }
+/* [bank]: OUT $7FFD (A15 and A1 clear, the 128K's paging) with the game's bank swaps its 16K in at $C000, another
+ * swaps it out (the 48K's memory back): the bank's code runs from dispatch's K_ labels while bank_in */
+uint8_t bank_in;
+static uint8_t bank_other[0x4000];   /* the 16K not paged in: the bank's, or the 48K's $C000-$FFFF while the bank is in */
+static void bank_swap(void) {
+    static uint8_t t[0x4000];
+    memcpy(t, mem + 0xC000, sizeof t);
+    memcpy(mem + 0xC000, bank_other, sizeof t);
+    memcpy(bank_other, t, sizeof t);
+}
+static void bank_page(uint8_t v) {
+    uint8_t in = (v & 7) == game_bank_page;
+    if (in != bank_in) { bank_swap(); bank_in = in; }
+}
+static void music_apply(void) {   /* the game's 128K flag as the Music option says; off: the AY silent */
+    if (!game_bank_len) {   /* built from a snapshot, the bank's music not in it: the 48K's way always */
+        if (game_bank_flag) mem[game_bank_flag] = 0;
+        return;
+    }
+    mem[game_bank_flag] = (uint8_t)ay_music;
+    if (!ay_music) {
+        uint8_t sel = ay_sel;
+        for (ay_sel = 8; ay_sel <= 10; ay_sel++) ay_write(0);   /* the three channels' levels */
+        ay_sel = sel;
+    }
+}
+static void bank_reset(void) {   /* the start: the 48K's memory in, the bank's bytes beside it */
+    bank_in = 0;
+    memset(bank_other, 0, sizeof bank_other);
+    memcpy(bank_other, game_bank_data, game_bank_len);
+    music_apply();
+}
 void io_out(uint16_t port, uint8_t v) {
     uint8_t s = (v >> 4) & 1;
     if (game_ay && (port & 0xC002) == 0xC000) ay_sel = v;   /* the AY's register */
     else if (game_ay && (port & 0xC002) == 0x8000) ay_write(v);
+    if (game_bank_len && !(port & 0x8002)) bank_page(v);
     if (port & 1) return;
     if ((v & 7) != border && nbev < MAXB) { bev_t[nbev] = (int64_t)T + 1; bev_c[nbev++] = v & 7; }
     border = v & 7;
@@ -674,7 +711,16 @@ static void colour_cell(int c, uint8_t at) {
         uint8_t bits = mem[row_addr(y, col)];
         for (int i = 0; i < 8; i++) {
             int p = y * 256 + col * 8 + i;
-            if (px_id[p]) continue;   /* a sprite_xor sprite's pixel, or a background one it turned off: its own */
+            if (px_id[p]) {   /* a sprite_xor sprite's pixel, or a background one it turned off: its own; the lit
+                                 pixel under it is background, coloured with the rest (Treasure Island Dizzy draws a
+                                 room on black cells, then colours them: the sea's waves came back black) */
+                if ((px_base[p] & PX_KNOWN) && !((px_base[p] & PX_BLIT) && keep)) {
+                    uint8_t nb = (uint8_t)(PX_KNOWN | PX_BG | ink_of(at));
+                    if (px[p] == px_base[p]) px[p] = nb;
+                    px_base[p] = nb;
+                }
+                continue;
+            }
             px[p] = !(bits & (0x80 >> i)) ? (px[p] == PX_COVER ? PX_COVER : 0)   /* cleared pixels forget, but for a sprite's */
                   : (px[p] & PX_BLIT) && keep ? px[p] : (uint8_t)(PX_KNOWN | PX_BG | ink_of(at));
             px_batch[p] = 0;
@@ -769,7 +815,7 @@ void screen_write(uint16_t a, uint8_t v) {
            but the ids of the sprites it crosses kept (else those were left behind when they erased themselves) */
         if (clash_mode == 7 && (clash_id || !game_clash_solid)) {
             uint8_t flip = (uint8_t)(mem[a] ^ v);
-            if (game_clash_solid)   /* drawn and erased with the same cover: it comes and goes with the sprite */
+            if (game_clash_solid || game_clash_front)   /* drawn and erased with the same cover: it comes and goes with the sprite */
                 for (int i = 0; i < 8; i++)
                     if (clash_cover & (0x80 >> i)) px_cov[p + i] ^= clash_id;
             id_ink[clash_id] = ink;
@@ -1168,7 +1214,8 @@ static int help_text(int gap) {   /* gap 1: a blank row between sections; return
     sprintf(pc, "Esc menu  F1 keys  F2, Shift+F2 shader  F5 reload shaders  %s%sF6 border  %sF8 save state  F9 load state  "
                 "F11 or Alt+Enter full screen  Pause",
             game_clash ? "F3 colour fix  " : "", game_backgrounds ? "F4 background  " : "",
-            game_audio ? "F7 sound: beeper or synth  " : "");
+            game_audio && game_bank_len ? "F7 sound: beeper, synth or AY  " : game_audio ? "F7 sound: beeper or synth  "
+            : game_bank_len ? "F7 sound: beeper or AY  " : "");
     help_line(&row, pc, text);
     return row;
 }
@@ -1297,7 +1344,7 @@ static void hiscore_flush(void) {   /* atexit: a record made in the last second 
 static int menu_has(int i) {   /* the items this game has, on the page shown */
     if (menu_page == 2) return i == M_BACK || (i >= M_SHADE && video_name(i - M_SHADE) != NULL);
     if (menu_page) return i == M_BACK || (i >= M_CHEAT && i - M_CHEAT < cheat_count());
-    return i == M_SHADER ? gl_ok : i == M_CLASH ? game_clash : i == M_BG ? game_backgrounds > 0 : i == M_MUSIC ? game_audio
+    return i == M_SHADER ? gl_ok : i == M_CLASH ? game_clash : i == M_BG ? game_backgrounds > 0 : i == M_MUSIC ? game_audio || game_bank_len
          : i == M_STEREO ? game_stereo : i == M_RUMBLE ? game_rumble : i == M_BEZEL ? bezel_loaded
          : i == M_CHEATS ? cheat_count() > 0 : i < M_BACK;
 }
@@ -1306,7 +1353,7 @@ static const char *menu_value(int i) {
     static char slot[12];
     if (i == M_SAVE || i == M_LOAD) { snprintf(slot, sizeof slot, "slot %d", state_slot); return slot; }
     return i == M_SHADER ? video_shader() : i == M_CLASH ? (clash_on ? "fixed" : "original")
-         : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? instr_names[instrument] : i == M_STEREO ? (stereo ? "on" : "off") : i == M_RUMBLE ? (rumble_on ? "on" : "off")
+         : i == M_BG ? (bg_on ? "on" : "off") : i == M_MUSIC ? (ay_music ? "AY" : instr_names[instrument]) : i == M_STEREO ? (stereo ? "on" : "off") : i == M_RUMBLE ? (rumble_on ? "on" : "off")
          : i == M_BORDER ? border_name() : i == M_FULL ? (full_screen() ? "on" : "off") : i == M_BEZEL ? (bezel_on ? "on" : "off")
          : i >= M_SHADE ? (i - M_SHADE == video_index() ? "in use" : NULL)
          : i >= M_CHEAT ? (cheat_on[i - M_CHEAT] ? "on" : "off") : NULL;
@@ -1425,8 +1472,13 @@ static void render(void) {
                         continue;
                     }
                 }
+                const uint8_t *fid = px_id + y * 256 + x * 8, *fcov = px_cov + y * 256 + x * 8;
                 for (int i = 0; i < 8; i++)
-                    *out++ = !(b & (0x80 >> i))
+                    /* [clash] front: inside that sprite's cover only its own pixels (the id's bit: its XOR flipped them),
+                       the rest paper, also the [backgrounds] picture */
+                    *out++ = game_clash_front && (fcov[i] & game_clash_front) && !(hid && game_clash_hide)
+                           ? ((fid[i] & game_clash_front) ? INKP(palette[id_ink[game_clash_front] & 15], pap) : pap)
+                           : !(b & (0x80 >> i))
                            ? ((q[i] & (PX_PAINT | PX_KNOWN)) == PX_PAINT   /* [clash.cells]: the tile under a sprite's */
                               ? ((q[i] & PX_BG) ? PAPER(palette[q[i] & 15]) : INKP(palette[q[i] & 15], pap))
                               : q[i] == PX_COVER ? pap : PAPER(pap))
@@ -1529,9 +1581,13 @@ static void next_border(int step) {   /* full, mini, none */
     static const int px[3] = { 48, 32, 0 };
     set_border(px[((border_px == 48 ? 0 : border_px == 32 ? 1 : 2) + step + 3) % 3]);
 }
-static void toggle_music(void) {   /* beeper <-> synth (piano, guitar: --music only) */
-    instrument = instrument == INSTR_BEEPER ? INSTR_SYNTH : INSTR_BEEPER;
-    video_ini_set("music", instr_names[instrument]);
+static void toggle_music(void) {   /* beeper -> synth -> AY, each where the game has it (piano, guitar: --music only) */
+    if (ay_music) ay_music = 0, instrument = INSTR_BEEPER;
+    else if (instrument == INSTR_BEEPER && game_audio) instrument = INSTR_SYNTH;
+    else if (game_bank_len) ay_music = 1, instrument = INSTR_BEEPER;
+    else instrument = INSTR_BEEPER;
+    video_ini_set("music", ay_music ? "ay" : instr_names[instrument]);
+    music_apply();
     memset(voices, 0, sizeof voices);
     memset(sfx, 0, sizeof sfx);
     nnotes = 0;   /* the last frame's notes, not yet mixed: else they sound over the beeper on resume */
@@ -1673,7 +1729,7 @@ static void on_event(const SDL_Event *e) {
     if (first && k == SDLK_F1) { toggle_help(); return; }
     if (first && k == SDLK_F3 && game_clash) { toggle_clash(); return; }
     if (first && k == SDLK_F4 && game_backgrounds) { toggle_bg(); return; }
-    if (first && k == SDLK_F7 && game_audio) { toggle_music(); return; }
+    if (first && k == SDLK_F7 && (game_audio || game_bank_len)) { toggle_music(); return; }
     if (first && k == SDLK_F6) { next_border(1); return; }
     if (first && (k == SDLK_F8 || k == SDLK_F9)) { state_req = k == SDLK_F8 ? 1 : 2; return; }   /* save, load: the menu's slot */
     if (first && k == SDLK_PAUSE) { paused = !paused; set_title(); return; }
@@ -1967,7 +2023,7 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
             for (; ae < naye && aye_t[ae] < s1; ae++) ay_set(aye_r[ae], aye_v[ae]);
             ay_sample(ch);
             for (int c = 0; c < 3; c++)
-                if (stereo) pan_add(m, ch[c] * AY_GAIN, (c - 1) * STEREO_WIDTH); else m[0] += ch[c] * AY_GAIN;
+                if (stereo) pan_add(m, ch[c] * AY_GAIN * game_ay_gain, (c - 1) * STEREO_WIDTH); else m[0] += ch[c] * AY_GAIN * game_ay_gain;
         }
         for (int c = 0; c < 2; c++) {
             if (c && !stereo) {   /* the same on the right, and its filter's state, so that Stereo on starts smooth */
@@ -2039,6 +2095,9 @@ static void save_bmp(const char *suffix) {
  * memory. A new file renamed over the old one, never half written. */
 static uint8_t *read_file(const char *path, long *len);
 static unsigned save_at;   /* --save-at F (test runs): a state saved at frame F's end, in the slot (--load-state's, else 1) */
+static unsigned music_at;   /* --music-at F NAME (test runs): the Music option to NAME (beeper, synth, ay) at frame F, as F7 */
+static int peek_at = -1;   /* --peek ADDR (test runs): a line "peek <frame> <byte>" each frame (a game's room, for its pictures) */
+static char music_to[8];
 typedef struct { void *p; size_t n; } StateBlock;
 static const StateBlock state_blocks[] = {
     { mem + 0x4000, 0xC000 }, { &border, sizeof border }, { &audio_muting, sizeof audio_muting }, { &bg_phase, sizeof bg_phase },
@@ -2051,7 +2110,11 @@ static const StateBlock state_blocks[] = {
 #define STATE_BLOCKS (sizeof state_blocks / sizeof state_blocks[0])
 typedef struct { char magic[4]; uint32_t version, game, size; uint16_t w[12]; uint8_t b[4]; uint32_t rc; uint64_t t, next; } StateHead;
 static uint32_t state_game(void) { return crc32(mem_init, sizeof mem_init) ^ crc32(codemap, sizeof codemap) * 3; }
-static uint32_t state_size(void) { uint32_t n = 0; for (size_t i = 0; i < STATE_BLOCKS; i++) n += (uint32_t)state_blocks[i].n; return n; }
+static uint32_t state_size(void) {   /* the blocks, then [bank]'s: paged in or not, and the 16K not in */
+    uint32_t n = 0;
+    for (size_t i = 0; i < STATE_BLOCKS; i++) n += (uint32_t)state_blocks[i].n;
+    return n + (game_bank_len ? 1 + (uint32_t)sizeof bank_other : 0);
+}
 static void slot_path(int slot, const char *ext, char path[MAX_PATH]) {   /* "Alien 8.state1", ".state1.bmp" */
     char e[24];
     snprintf(e, sizeof e, ".state%d%s", slot, ext);
@@ -2068,6 +2131,7 @@ static int state_save(int slot, uint16_t ret) {
     if ((f = fopen(tmp, "wb")) == NULL) return 0;
     ok = fwrite(&h, sizeof h, 1, f) == 1;
     for (size_t i = 0; i < STATE_BLOCKS && ok; i++) ok = fwrite(state_blocks[i].p, 1, state_blocks[i].n, f) == state_blocks[i].n;
+    if (game_bank_len && ok) ok = fwrite(&bank_in, 1, 1, f) == 1 && fwrite(bank_other, 1, sizeof bank_other, f) == sizeof bank_other;
     if (fclose(f) != 0 || !ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { remove(tmp); return 0; }
     state_plain = 1; render(); state_plain = 0;   /* the slot's picture: the game, no menu or toast (it is drawn again next frame) */
     slot_path(slot, ".bmp", path);
@@ -2089,13 +2153,14 @@ static int state_load(int slot) {
     slot_path(slot, "", path);
     if ((d = read_file(path, &len)) == NULL) return 0;
     memcpy(&h, d, len >= (long)sizeof h ? sizeof h : 0);
-    uint32_t no_ay = state_size() - (uint32_t)(sizeof ay_r + sizeof ay_sel);   /* a slot saved by 0.4.5: all but the AY at the end */
+    uint32_t no_ay = game_bank_len ? 0 : state_size() - (uint32_t)(sizeof ay_r + sizeof ay_sel);   /* a slot saved by 0.4.5: all but the AY at the end */
     if (len < (long)sizeof h || memcmp(h.magic, "ZXST", 4) || h.version != 1 || h.game != state_game()
         || (h.size != state_size() && h.size != no_ay) || len != (long)(sizeof h + h.size)) { free(d); return -1; }
     const uint8_t *q = d + sizeof h;
     size_t nb = h.size == no_ay ? STATE_BLOCKS - 2 : STATE_BLOCKS;
     memset(ay_r, 0, sizeof ay_r); ay_sel = 0;
     for (size_t i = 0; i < nb; i++) { memcpy(state_blocks[i].p, q, state_blocks[i].n); q += state_blocks[i].n; }
+    if (game_bank_len) { bank_in = *q++; memcpy(bank_other, q, sizeof bank_other); q += sizeof bank_other; }
     free(d);
     Pair *r[] = { &af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy };
     for (int i = 0; i < 10; i++) r[i]->w = h.w[i];
@@ -2108,6 +2173,7 @@ static int state_load(int slot) {
     memset(voices, 0, sizeof voices); memset(sfx, 0, sizeof sfx);
     bg_last = -1;   /* the background goes where the state's is at once, no glide */
     ovl_pick();
+    music_apply();   /* the flag as the Music option says now */
     return 1;
 }
 /* game.toml tape_saves (Elite's commander): what the game saves through the ROM's SA-BYTES and loads through
@@ -2233,9 +2299,12 @@ void frame_end(void) {
         clash_on = on;
     }
     if (test_frames && save_at && frame_no == save_at) state_req = 1;
+    if (test_frames && music_at && frame_no == music_at)
+        for (int n = 0; n < 3 && strcmp(ay_music ? "ay" : instr_names[instrument], music_to); n++) toggle_music();
     if (test_frames) {
         printf("%u %08x %04x %04x %04x %04x %04x %04x %04x %llu\n", frame_no, crc32(mem + 0x4000, 0xC000),
                rAF, rBC, rDE, rHL, rIX, rIY, rSP, (unsigned long long)T);
+        if (peek_at >= 0) printf("peek %u %02x\n", frame_no, mem[peek_at]);
         if (frame_no >= test_frames) {
             for (int i = 0; report && i < 65536; i++)
                 if (report[i][0] || report[i][2])
@@ -2371,6 +2440,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--rzx") && i + 1 < argc) rzx_path = argv[++i];
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_slot = atoi(argv[++i]);   /* the launcher: go on from it */
         else if (!strcmp(argv[i], "--save-at") && i + 1 < argc) save_at = (unsigned)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--music-at") && i + 2 < argc) {
+            music_at = (unsigned)atoi(argv[++i]);
+            snprintf(music_to, sizeof music_to, "%s", argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--peek") && i + 1 < argc) peek_at = (int)strtol(argv[++i], NULL, 0) & 0xFFFF;
         else if (!strcmp(argv[i], "--reads-log") && i + 1 < argc) reads_log = fopen(argv[++i], "wb");
         else if (!strcmp(argv[i], "--reads-sync") && i + 1 < argc) {
             long len = 0;
@@ -2414,6 +2488,7 @@ int main(int argc, char **argv) {
             given |= 8;
             for (int k = 0; k < INSTRUMENTS; k++)
                 if (!strcmp(argv[i + 1], instr_names[k])) instrument = k;
+            ay_music = !strcmp(argv[i + 1], "ay") && game_bank_len;
             i++;
         }
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) {
@@ -2444,6 +2519,7 @@ int main(int argc, char **argv) {
     }
     memset(keyrow, 0x1F, 8);
     game_init();
+    bank_reset();
     if (test_frames && state_path) load_state(state_path);
     if (test_frames && rzx_path) load_rzx(rzx_path);
     if (load_slot >= 1 && load_slot <= STATE_SLOTS) {   /* the launcher's "go on from": the game starts where it was saved */
@@ -2480,9 +2556,12 @@ int main(int argc, char **argv) {
         if (!(given & 2) && video_ini_get("fullscreen", name, sizeof name)) start_full = !strcmp(name, "on");
         if (!(given & 4) && video_ini_get("bg", name, sizeof name)) bg_on = !strcmp(name, "on");
         if (!(given & 16) && video_ini_get("stereo", name, sizeof name)) stereo = !strcmp(name, "on");
-        if (!(given & 8) && video_ini_get("music", name, sizeof name))
+        if (!(given & 8) && video_ini_get("music", name, sizeof name)) {
             for (int k = 0; k < INSTRUMENTS; k++)
                 if (!strcmp(name, instr_names[k])) instrument = k;
+            ay_music = !strcmp(name, "ay") && game_bank_len;
+        }
+        music_apply();
         open_window();
         if (start_full) toggle_fullscreen();
         open_audio();

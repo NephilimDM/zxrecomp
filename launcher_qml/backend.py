@@ -68,7 +68,7 @@ FILTERS = ('Ready to play', 'Recent', 'Not built yet')   # Not built yet: A choo
 # the orders of the Tk launcher's games page (its settings' view.sort, shared): then by title; Recent: always by play
 SORTS = (('title', 'Title'), ('year', 'Year'), ('publisher', 'Publisher'), ('recent', 'Last played'))   # short: the top bar
 # the games with what (the Tk's view.with keys, shared): here one at a time, the top line has room for one
-WITHS = (('clash', 'Colour fix'), ('backgrounds', 'Background'), ('audio', 'Synth music'))
+WITHS = (('clash', 'Colour fix'), ('backgrounds', 'Background'), ('audio', 'Synth music'), ('ay', 'AY music'))
 
 
 def short(path, n=46):   # a path that fits a row: its end, the start cut

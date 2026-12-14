@@ -14,10 +14,10 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
   and the border's colour changes show where the beam was (stripes and flashes)
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area, and music on a synth instead of the beeper (in the games that have them)
-- The 128K's AY sound chip, for IK+'s music and sounds
-- Stereo: the sounds from where they happen on the screen, on the beeper too (in 28 games), and the synth's voices and drums spread left and right (off at first)
+- The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 30 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 34 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 37 games)
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
@@ -32,7 +32,9 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Cookie (Ultimate Play the Game, 1983)
 - Cyclone (Vortex Software, 1985)
 - Daley Thompson's Decathlon, day 1 and day 2 (Ocean Software, 1984)
+- Dizzy (Code Masters, 1987)
 - Elite (Firebird, 1985)
+- Fantasy World Dizzy (Code Masters, 1989)
 - Firelord (Hewson Consultants, 1986)
 - Frankie Goes to Hollywood (Ocean Software, 1985)
 - Head over Heels (Ocean, 1987)
@@ -58,6 +60,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - The Great Escape (Ocean Software, 1986)
 - The Trap Door (Piranha, 1986)
 - The Way of the Exploding Fist (Melbourne House, 1985)
+- Treasure Island Dizzy (Code Masters, 1988)
 - Underwurlde (Ultimate Play the Game, 1984)
 - Zombie Zombie (Quicksilva, 1984)
 

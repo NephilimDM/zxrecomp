@@ -7,9 +7,10 @@
 # [verify]), e.g. -Play -Frames 30000 to reach game over. Code that random keys never reach
 # shows up while playing: the window names the address to add. -Cheats turns on every [[cheat]]
 # of the game (infinite lives, immunity...), so random keys live longer and get further.
-# -KeysFile plays a test exe's --input file instead (private/scripts/keys_input.py: menus random keys miss).
+# -CheatList 0,3: only those cheats (counted from 0), when others break the game (leaving a Dizzy's map).
+# -ExeArgs adds arguments for the test exe (--music,ay). -KeysFile plays a test exe's --input file instead (private/scripts/keys_input.py: menus random keys miss).
 param([Parameter(Mandatory)][string]$Game, [int]$Frames = 1500, [int]$Max = 100, [switch]$Play, [int]$Seed = 1,
-      [switch]$Cheats, [string]$KeysFile)
+      [switch]$Cheats, [int[]]$CheatList, [string]$KeysFile, [string[]]$ExeArgs)
 $root = $PSScriptRoot
 $toml = "$root\games\$Game\game.toml"
 if (-not (Select-String -Path $toml -Pattern '^entry_points = \[' -Quiet)) { throw "add a line 'entry_points = []' to $toml" }
@@ -25,12 +26,14 @@ if ($Cheats) {
     $n = (Select-String -Path $toml -Pattern '^\[\[cheat\]\]').Count
     foreach ($c in 0..($n - 1)) { $keys += '--cheat', $c }
 }
+foreach ($c in $CheatList) { $keys += '--cheat', $c }
+$keys += $ExeArgs   # -ExeArgs --music,ay: the Dizzy games' 128K branches and their bank
 for ($i = 0; $i -lt $Max; $i++) {
     & "$root\build.ps1" $Game -TestOnly *> $null
     if ($LASTEXITCODE) { & "$root\build.ps1" $Game -TestOnly 2>&1 | Select-Object -Last 15; throw 'build failed' }
     $err = & "$root\build\$Game\$Game-test.exe" --test $Frames @keys 2>&1 |
         Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }
-    $m = [regex]::Match(($err -join "`n"), 'No translated code at \$([0-9A-F]{4})( in overlay (\d+))?')
+    $m = [regex]::Match(($err -join "`n"), 'No translated code at \$([0-9A-F]{4})( in overlay (\d+)| in the bank)?')
     if (-not $m.Success) {
         if ($err) { Write-Host "stopped: $($err -join ' ')" } else { Write-Host "ran $Frames frames" }
         return
@@ -38,11 +41,12 @@ for ($i = 0; $i -lt $Max; $i++) {
     $a = $m.Groups[1].Value
     $key, $v = 'entry_points', "0x$a"
     if ($m.Groups[3].Success) { $key, $v = 'overlay_entries', "0x$($m.Groups[3].Value)$a" }   # the version << 16 | the address
+    elseif ($m.Groups[2].Success) { $key = 'entries' }   # [bank]'s
     Write-Host "adding `$$a$(if ($m.Groups[3].Success) { " (overlay $($m.Groups[3].Value))" })"
     $text = Get-Content $toml -Raw
     if ($text -notmatch "(?m)^$key = \[") { throw "add a line '$key = []' to $toml" }
-    if ($text -match "$key = \[\s*\]") { $text = $text -replace "$key = \[\s*\]", "$key = [$v]" }
-    else { $text = $text -replace "$key = \[([^\]]*?),?(\s*)\]", "$key = [`$1, $v`$2]" }   # a list over several lines may end in a comma
+    if ($text -match "(?m)^$key = \[\s*\]") { $text = $text -replace "(?m)^$key = \[\s*\]", "$key = [$v]" }
+    else { $text = $text -replace "(?m)^$key = \[([^\]]*?),?(\s*)\]", "$key = [`$1, $v`$2]" }   # a list over several lines may end in a comma
     Set-Content $toml $text -NoNewline
 }
 Write-Host "gave up after $Max additions"

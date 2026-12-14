@@ -451,6 +451,10 @@ ALIAS = {}   # instruction address in a source -> the same in the copy
 # on its own, its labels O<n>_, and dispatch picks the one memory holds (spectrum.c ovl_pick)
 ZONE = None
 OVL = None   # the version c_source is writing, None: the common code
+KNOWN = {}   # the instructions translated, per version (None: the common code): a jump elsewhere goes through dispatch
+# [bank]: the 128K's bank of music paged in at $C000 (the Dizzy games' AY player): its code translated on its own (labels
+# K_), the game's calls into it through dispatch, which picks it while it is paged in (spectrum.c bank_page)
+BANK = None   # (its first address, the entries the game calls)
 
 
 def call_data_end(mem, nxt, spec):
@@ -499,10 +503,18 @@ def successors(a, ins, mem):
 
 
 def label(t):
-    """The C label of the instruction at t; None inside the overlay zone from the common code (dispatch picks)."""
+    """The C label of the instruction at t; None inside the overlay zone from the common code (dispatch picks) and
+    where nothing is translated (dead_code: bad_pc says so if it ever runs)."""
+    if BANK is not None:   # the bank's code: its own labels from $C000 up; the common code calls its entries by dispatch
+        if OVL == 'K':
+            if t >= BANK[0]:
+                return f'K_{t:04x}' if t in KNOWN.get('K', ()) else None
+            return f'L_{t:04x}' if t in KNOWN.get(None, ()) else None
+        if t in BANK[1]:
+            return None
     if ZONE and ZONE[0] <= t <= ZONE[1]:
-        return None if OVL is None else f'O{OVL}_{t:04x}'
-    return f'L_{t:04x}'
+        return f'O{OVL}_{t:04x}' if OVL is not None and t in KNOWN.get(OVL, ()) else None
+    return f'L_{t:04x}' if t in KNOWN.get(None, ()) else None
 
 
 def jump(t):
@@ -597,7 +609,7 @@ def live_code(code, cfg):
     """The skool file's code without game.toml's dead_code: [first, last] ranges the disassembly
     documents as code that never runs and would lead the translator into data (Skool Daze's
     old save-to-tape routine)."""
-    return [a for a in code if not any(lo <= a <= hi for lo, hi in cfg.get('dead_code', []))]
+    return [a for a in code if not any(lo <= a <= hi for lo, hi in cfg.get('dead_code', []))]   # (explore stops there too)
 
 
 def fix_bytes(path, subs, fix):
@@ -611,11 +623,15 @@ def fix_bytes(path, subs, fix):
 
 def smc_at(mem, a, smc):
     """The rewritten byte ([smc]) of the instruction at a: its opcode, or the one after a CB, ED, DD or FD prefix
-    (cheats rewrite those: Mikie's DEC (IY+d) an OR (IY+d))."""
+    (cheats rewrite those: Mikie's DEC (IY+d) an OR (IY+d)), or the last of DD CB d op / FD CB d op (Dizzy's
+    BIT b,(IX+0) and SET b,(IX+0), b the room's)."""
     if a in smc:
         return a
     b = (a + 1) & 0xFFFF
-    return b if mem[a] in (0xCB, 0xED, 0xDD, 0xFD) and b in smc else None
+    if mem[a] in (0xCB, 0xED, 0xDD, 0xFD) and b in smc:
+        return b
+    d = (a + 3) & 0xFFFF
+    return d if mem[a] in (0xDD, 0xFD) and mem[b] == 0xCB and d in smc else None
 
 
 def explore(mem, seeds, smc, vol, skool_code, fixed=frozenset(), stop=None, stopped=None):
@@ -745,6 +761,10 @@ def stereo_pans(audio):
     for a in sorted(audio.get('notes', {}), key=lambda k: int(k, 0)):
         n = len(audio['notes'][a])
         pans += [0.0] if n == 1 else [-1 + 2 * i / (n - 1) for i in range(n)]
+    if 'voice_pan' in audio:   # given: one tune whose voices start at instructions of their own (the Dizzy games' player)
+        if len(audio['voice_pan']) != len(pans):
+            sys.exit(f'[audio] voice_pan: {len(audio["voice_pan"])} places for {len(pans)} voices')
+        pans = [float(p) for p in audio['voice_pan']]
     return pans
 
 
@@ -802,6 +822,14 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
             ovl_map[k * stride + (b - lo) // 8] |= 1 << ((b - lo) & 7)
     if ovls:
         codemap[lo:hi + 1] = b'\2' * (hi - lo + 1)   # 2: the version in memory says (spectrum.c ovl_code)
+    bank = cfg.get('_bank', b'')
+    bankfound = cfg.get('_bankfound', {}) if bank else {}
+    mem_bank = bytearray(mem)
+    mem_bank[0xC000:0xC000 + len(bank)] = bank
+    bank_map = bytearray(0x4000 // 8)   # the bank's code bytes, a bit each: a write there while it is paged in is checked
+    for b in code_bytes(mem_bank, bankfound):
+        if b >= 0xC000:
+            bank_map[(b - 0xC000) >> 3] |= 1 << (b & 7)
 
     joystick, pad_keys, joy_keys = pad_config(cfg.get('pad', {}))
     bg = cfg.get('backgrounds', {})
@@ -833,6 +861,9 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_clash_repaint = {int(bool(cfg.get("clash", {}).get("repaint")))};',
            f'const int game_clash_show = {int(bool(cfg.get("clash", {}).get("show")))};',
            f'const int game_clash_solid = {int(bool(cfg.get("clash", {}).get("solid")))};',
+           # front: a sprite_xor id (a bit of its own) drawn whole and in front inside its [clash.sprite_cover]: there
+           # only its pixels show, the rest is paper (the first Dizzy, drawn with XOR over the things he walks past)
+           f'const int game_clash_front = {int(cfg.get("clash", {}).get("front", 0))};',
            # keep_bg: lit pixels with no colour of their own take the ink the fix last saw their cell given, not the
            # screen's (Chuckie Egg: the ladders under Harry and the hens, whose cells the game turns yellow and cyan, writes
            # left out by ignore)
@@ -840,6 +871,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_audio = {int(has_music(cfg.get("audio", {})))};',
            f'const int game_stereo = {int(stereo_of(cfg.get("audio", {})))};',
            f'const int game_ay = {int(bool(cfg.get("audio", {}).get("ay")))};',
+           f'const double game_ay_gain = {float(cfg.get("audio", {}).get("ay_gain", 1.0))};',   # the Dizzy games: full levels
            # [virtual_tape]: the tape's level blocks (virtual_tape) and the flag the game's loader looks for
            'const unsigned char game_vtape[] = {' + (','.join(map(str, cfg.get('_vtape', b''))) or '0') + '};',
            f'const unsigned game_vtape_len = {len(cfg.get("_vtape", b""))};',
@@ -871,7 +903,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # ink or paper (nothing drawn in them), show it (Saboteur II's tunnels: their rock is black ink on blue paper;
            # not the black between a wall's bricks nor a sprite on it)
            f'int game_bg_empty_cells(void) {{ return {bg["empty_cells"] if isinstance(bg.get("empty_cells"), str) else int(bool(bg.get("empty_cells")))}; }}',
-           f'const int game_bg_size[2] = {{{", ".join(map(str, bg.get("size", area[2:])))}}};',
+           f'const int game_bg_size[2] = {{{", ".join(map(str, bg_picture_size(bg)))}}};',
            f'void game_bg_scroll(int *x, int *y) {{ *x = (int)({scroll[0]}); *y = (int)({scroll[1]}); }}',
            # glide = false: the picture placed at the scroll's corner at once, frame by frame (Cyclone's sea, in the
            # map's 8-pixel steps), not gliding there (parallax)
@@ -914,6 +946,11 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            'const unsigned game_ovl_src[] = {' + (','.join(str(o[2]) for o in ovls) or '0') + '};',
            'const unsigned game_ovl_len[] = {' + (','.join(str(o[3]) for o in ovls) or '0') + '};',
            f'const uint8_t game_ovl_map[] = {c_array(ovl_map or bytes(1))};',
+           f'const unsigned game_bank_len = {len(bank)};',
+           f'const uint8_t game_bank_data[] = {c_array(bank or bytes(1))};',
+           f'const int game_bank_page = {cfg.get("bank", {}).get("page", -1)};',
+           f'const uint16_t game_bank_flag = {cfg.get("bank", {}).get("flag", 0)};',
+           f'const uint8_t game_bank_map[2048] = {c_array(bank_map)};',
            'void game_init(void) {',
            '  memcpy(mem, mem_init, sizeof mem);',
            '  ovl_pick();']
@@ -960,13 +997,24 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
             code = f'switch (mem[{s}]) {{ {" ".join(cases)} }} smc_hit({s}, mem[{s}]);'
         out.append(f'{label(a)}: TR({h4(a)}); {code} /* {text.replace("*/", "* /")} */')
 
+    KNOWN.clear()
+    KNOWN[None] = set(found)
+    KNOWN.update((k + 1, set(f)) for k, (_, f, _, _) in enumerate(ovls))
+    KNOWN['K'] = set(bankfound)
     OVL = None
     emit(mem, found)
     for k, (m, f, _, _) in enumerate(ovls):
         OVL = k + 1
         emit(m, f)
+    if bankfound:
+        OVL = 'K'
+        emit(mem_bank, bankfound)
     OVL = None
     out += ['dispatch:']
+    if bankfound:   # the bank paged in: from $C000 up its code
+        out += ['  if (bank_in && pc >= 0xc000) {', '    switch (pc) {']
+        out += [f'    case {h4(a)}: goto K_{a:04x};' for a in sorted(bankfound)]
+        out += ['    }', '    bad_pc(pc);', '  }']
     if ovls:   # inside the zone: the version in memory
         out += [f'  if ((uint16_t)(pc - {h4(lo)}) <= {hi - lo}) switch (ovl_cur) {{']
         for k, (_, f, _, _) in enumerate(ovls):
@@ -1392,13 +1440,40 @@ def qoi(w, h, rgb):
     return bytes(out + bytes(7) + bytes((1,)))
 
 
-def pack_backgrounds(images, out):
+def bg_picture_size(bg):
+    """[backgrounds]: a picture's size in Spectrum pixels, as spectrum.c stretches it (size, else the area, grown into
+    the border where border says; the area's default the whole frame with the widest border)."""
+    if 'size' in bg:
+        return tuple(bg['size'])
+    x0, y0, w, h = bg.get('area', [-48, -48, 352, 288])
+    x1, y1 = x0 + w, y0 + h
+    if bg.get('border'):
+        reached = zip(('left', 'top', 'right', 'bottom'), (x0 <= 0, y0 <= 0, x1 >= 256, y1 >= 192))
+        sides = bg['border'] if isinstance(bg['border'], list) else [n for n, reach in reached if reach]
+        x0, y0 = (-48 if 'left' in sides else x0), (-48 if 'top' in sides else y0)
+        x1, y1 = (304 if 'right' in sides else x1), (240 if 'bottom' in sides else y1)
+    return x1 - x0, y1 - y0
+
+
+BG_SCALE = 4   # the pictures' pixels per Spectrum pixel at most (the user, 2026-12-14: "Porta tutti a 4x")
+
+
+def bg_cap(w, h, rgb, size):
+    """A picture larger than BG_SCALE times its Spectrum size, made that size (smaller ones as they are)."""
+    if not size or w <= BG_SCALE * size[0]:
+        return w, h, rgb
+    from PIL import Image
+    im = Image.frombytes('RGB', (w, h), rgb).resize((BG_SCALE * size[0], BG_SCALE * size[1]), Image.LANCZOS)
+    return im.width, im.height, im.tobytes()
+
+
+def pack_backgrounds(images, out, size=None):
     """A game's background pictures (BMP files) in one file, a .zxbg (pack_backgrounds.py; the
     game's [backgrounds] file, read by spectrum.c): "ZXBG", u16 version (1), u16 count, a u32
     offset from the file's start per picture, then the pictures as QOI images, in that order
-    (select's numbers)."""
+    (select's numbers). size: the pictures' Spectrum size, for bg_cap."""
     with open(out, 'wb') as f:
-        f.write(zxbg_join([qoi(*read_bmp(p)) for p in images]))
+        f.write(zxbg_join([qoi(*bg_cap(*read_bmp(p), size)) for p in images]))
 
 
 def zxbg_split(pack):
@@ -1479,6 +1554,19 @@ def overlay_versions(cfg):
     return out
 
 
+def bank_block(cfg, tape):
+    """[bank]: the bytes of the player's tape's data block of `block` bytes (the 128K's music, which a 128K loads into its
+    bank), b'' without one (a snapshot: no AY music then)."""
+    bk = cfg.get('bank')
+    if not bk or not tape or tape.lower().endswith(SNAPSHOTS):
+        return b''
+    from skoolkit.tape import parse_tap, parse_tzx
+    with open(tape, 'rb') as f:
+        data = f.read()
+    blocks = (parse_tzx(data) if tape.lower().endswith('.tzx') else parse_tap(data)).blocks
+    return next((bytes(b.data[1:-1]) for b in blocks if b.data and len(b.data) == bk['block'] + 2), b'')
+
+
 def overlay_mems(cfg, mem):
     """Each overlay version: (offset of its bytes in game_vtape, its length, memory with it loaded, its entry points
     from overlay_entries: version << 16 | address, the versions counted from 1, find_entries.ps1 adds them)."""
@@ -1532,6 +1620,7 @@ def translate(cfg_file, out_dir, tape=None):
         regs, state = load_tape(tape, start, out_dir, mem, code if 'skool' in cfg else [], cfg.get('copy', []),
                                 cfg.get('tape_start', 1))
     cfg['_vtape'] = virtual_tape(cfg, tape)
+    cfg['_bank'] = bank_block(cfg, tape)
     kept = [(c['to'], bytes(mem[c['to']:c['to'] + copy_len(c)])) for c in cfg.get('copy', []) if c.get('swap')]
     apply_copies(mem, cfg)   # before the version check: the copied code is code too
     if os.environ.get('ZXRECOMP_ROM'):   # build.ps1 -Rom128: a 128K-made recording's ROM, its 48 BASIC one (SkoolKit's)
@@ -1583,12 +1672,29 @@ def translate(cfg_file, out_dir, tape=None):
     def inside(a):
         return ZONE[0] <= a <= ZONE[1]
 
+    dead = [tuple(r) for r in cfg.get('dead_code', [])]
+    global BANK
+    BANK = (0xC000, frozenset(cfg['bank']['entries'])) if cfg.get('_bank') else None
+    mem_bank = None
+    if BANK:   # the bank paged in: its bytes from $C000
+        mem_bank = bytearray(mem)
+        mem_bank[0xC000:0xC000 + len(cfg['_bank'])] = cfg['_bank']
+
+    bank_stop = frozenset(cfg.get('bank', {}).get('entries', ()))   # with its bytes or not (a snapshot has none: else
+    # the 48K's memory from $C000 was explored as the bank, and a .z80 ran into the IM 2 table's $FD bytes)
+
+    def stop(a):   # the overlay zone, dead_code (it would lead into data) and the bank's entries: never explored here
+        return (ZONE is not None and inside(a)) or any(lo <= a <= hi for lo, hi in dead) or a in bank_stop
+
     def walk(seeds, vol):   # the common code, then each version's, until neither reaches more of the other
         while True:
             into, back = set(), set()
-            found = explore(mem, seeds, smc, vol, skool_code, cheat_fixed, inside if ZONE else None, into)
+            found = explore(mem, seeds, smc, vol, skool_code, cheat_fixed, stop, into)
+            into = {a for a in into if ZONE is not None and inside(a)}
             ovl = [explore(m, s | into, smc, vol, set(), cheat_fixed, lambda a: not inside(a), back)   # no skool for levels
                    for m, s in zip(ovl_mem, ovl_seeds)]
+            if BANK:   # the bank's code, from its entries; what it calls below $C000 is the common code's
+                cfg['_bankfound'] = explore(mem_bank, set(BANK[1]), smc, vol, set(), cheat_fixed, lambda a: a < BANK[0], back)
             if back <= set(found):
                 return found, ovl
             seeds = set(seeds) | back
@@ -1598,6 +1704,8 @@ def translate(cfg_file, out_dir, tape=None):
         vol = find_volatile(mem, found, smc) | cheat_vol
         for m, f in zip(ovl_mem, ovl):
             vol |= find_volatile(m, {**found, **f}, smc)
+        if BANK:
+            vol |= find_volatile(mem_bank, {**{a: v for a, v in found.items() if a < BANK[0]}, **cfg['_bankfound']}, smc)
         if vol:
             found, ovl = walk(seeds, vol)
         cfg['_ovl'] = [(m, f, src, n) for f, (src, n, m, _) in zip(ovl, versions)]
@@ -1711,6 +1819,9 @@ def translate(cfg_file, out_dir, tape=None):
     # its clear ones then hide the [backgrounds] picture too (default: just its own bits)
     cover = {int(a, 0): v for k, v in clash.get('sprite_cover', {}).items() for a in k.split(',')}
     srcs = {int(a, 0): v for k, v in clash.get('src', {}).items() for a in k.split(',')}
+    # [clash.when]: instruction -> a C expression, its mode only while true, else as unlisted (Dizzy draws the room's
+    # scenery and colours it with the same instructions as the things that move, the XOR into the cells made a NOP)
+    whens = {int(a, 0): v for k, v in clash.get('when', {}).items() for a in k.split(',')}
     for a in set(modes) | set(inks) | set(hooks) | set(bits) | set(cover):
         if a not in found:
             sys.exit(f'[clash], [backgrounds], [hiscore] or [rumble]: no translated instruction at ${a:04X}')
@@ -1719,6 +1830,8 @@ def translate(cfg_file, out_dir, tape=None):
             src = f'clash_src = (uint16_t)({srcs.get(a, "rHL")}), ' if modes.get(a) in (5, 8, 11) else ''
             # tint_when: a C expression, false where the same stores colour something else (Zombie Zombie's blocks)
             mode = f'(({clash["tint_when"]}) ? 10 : 0)' if modes.get(a) == 10 and 'tint_when' in clash else modes.get(a)
+            if a in whens:
+                mode = f'(({whens[a]}) ? {mode} : 0)'
             if a in modes and ins.flow[0] == 'rep':   # LDIR...: the mode around each step
                 ins.flow = ('rep', f'({src}clash_mode = {mode}, clash_rep({ins.flow[1]}))', ins.flow[2])
             elif a in modes and a not in bits:

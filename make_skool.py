@@ -47,17 +47,22 @@ def code_map(cfg, mem, start, known, tape=None):
     recomp.REDIRECT.update({int(k, 0): v for k, v in cfg.get('redirect', {}).items()})
     recomp.VOLATILE.clear()
     recomp.VOLATILE.update(cfg.get('volatile', []))
-    found = recomp.explore(m, seeds, smc, frozenset(), set())
+    dead = [tuple(r) for r in cfg.get('dead_code', [])]   # never explored, as recomp.translate
+    bank = set(cfg.get('bank', {}).get('entries', []))   # [bank]: the 128K's paged code, not this memory's
+
+    def is_dead(a):
+        return a in bank or any(lo <= a <= hi for lo, hi in dead)
+    found = recomp.explore(m, seeds, smc, frozenset(), set(), stop=is_dead, stopped=set())
     vol = recomp.find_volatile(m, found, smc)
     if vol:
-        found = recomp.explore(m, seeds, smc, vol, set())
+        found = recomp.explore(m, seeds, smc, vol, set(), stop=is_dead, stopped=set())
     if 'overlay' in cfg:   # the levels: not ours (each its own), but the common code only they reach is
         lo, hi = cfg['overlay']
         cfg['_vtape'] = recomp.virtual_tape(cfg, tape)
         back = set()
         for _, _, mk, s in recomp.overlay_mems(cfg, m):
             recomp.explore(mk, s, smc, vol, set(), stop=lambda a: not lo <= a <= hi, stopped=back)
-        found = recomp.explore(m, seeds | back, smc, vol, set(), stop=lambda a: lo <= a <= hi, stopped=set())
+        found = recomp.explore(m, seeds | back, smc, vol, set(), stop=lambda a: lo <= a <= hi or is_dead(a), stopped=set())
     return {a: max(ins.size for _, ins in v) for a, v in found.items()}   # a rewritten one: its longest form
 
 

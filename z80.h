@@ -27,6 +27,7 @@ extern const int game_clash_hide;            /* [clash] hide: a cell with its in
 extern const int game_clash_repaint;         /* [clash] repaint: a new paper takes back the sprites' own colours */
 extern const int game_clash_show;            /* [clash] show: ink-as-paper cells show the pixels with their own colour */
 extern const int game_clash_solid;           /* [clash] solid: sprite_xor sprites in front, whole (their pixels lit where the XOR cleared them, their cover's inside opaque) */
+extern const int game_clash_front;           /* [clash] front: the sprite_xor id drawn whole and in front inside its cover (0: none) */
 extern uint8_t clash_mode;                   /* while a [clash] instruction runs: 1 sprite_colour, 2 sprite_draw, 3 ignore, 4 sprite_bits, 5 blit, 6 erase, 7 sprite_xor, 8 scroll */
 extern uint8_t clash_ink;                    /* attribute set by [clash.ink], used by sprite_draw */
 extern uint8_t clash_keep;                   /* [clash.keep]: a value kept for a later [clash] expression */
@@ -73,6 +74,7 @@ extern double audio_place[8];               /* [audio] place: places kept for a 
 void audio_pan(double place);                /* [audio] pan: where the sounds started from here come from */
 extern const int game_stereo;                /* 1: the Stereo option does something (recomp.stereo_of) */
 extern const int game_ay;                    /* 1: the AY chip at the 128K's ports ([audio] ay: IK+) */
+extern const double game_ay_gain;            /* [audio] ay_gain: its level (IK+ 1; the Dizzy games, at full levels, lower) */
 extern const float game_voice_pan[4];        /* each voice's place, -1 left to 1 right (recomp.stereo_pans) */
 extern uint8_t audio_mute;                   /* while an [audio] mute instruction runs */
 void audio_note(int voice, double hz, double len, int legato);   /* [audio.notes]: len in T-states */
@@ -108,6 +110,14 @@ extern const uint16_t game_ovl_lo, game_ovl_hi;
 extern const unsigned game_ovl_src[], game_ovl_len[];   /* each version's bytes, in game_vtape */
 extern const uint8_t game_ovl_map[];   /* each version's code bytes, a bit each */
 extern int ovl_cur;   /* the version in memory, from 1; 0: none */
+/* [bank] (the Dizzy games' AY music): the 128K's bank the game pages in at $C000 with OUT $7FFD (its bytes from the tape),
+ * its code translated on its own; game_bank_flag the game's 128K flag, set with the Music option on AY */
+extern const unsigned game_bank_len;
+extern const uint8_t game_bank_data[];
+extern const int game_bank_page;
+extern const uint16_t game_bank_flag;
+extern const uint8_t game_bank_map[2048];
+extern uint8_t bank_in;   /* the bank is paged in: from $C000 its bytes and its code */
 void ovl_pick(void);
 int ovl_code(uint16_t a);
 void trace(uint16_t a);
@@ -177,6 +187,19 @@ static inline uint8_t clash_span(uint32_t row, int byte) {
     while (!(row >> lo & 1)) lo++;
     m = (hi == 31 ? 0xFFFFFFFFu : (1u << (hi + 1)) - 1) & ~((1u << lo) - 1);
     return (uint8_t)(m >> (8 * byte));
+}
+/* [clash.sprite_cover] helper: the silhouette in byte i (0 the leftmost) of a sprite row of w bytes at a: from the
+   row's first lit pixel to its last (the first Dizzy, drawn byte by byte with XOR) */
+static inline uint8_t clash_span_at(uint16_t a, int w, int i) {
+    int first = 0, last = w - 1;
+    uint8_t m = 0xFF, k = 0xFF, b;
+    while (first < w && !mem[(uint16_t)(a + first)]) first++;
+    if (first == w || i < first) return 0;
+    while (!mem[(uint16_t)(a + last)]) last--;
+    if (i > last) return 0;
+    if (i == first) for (b = mem[(uint16_t)(a + i)]; !(b & 0x80); b <<= 1) m >>= 1;
+    if (i == last) for (b = mem[(uint16_t)(a + i)]; !(b & 1); b >>= 1) k <<= 1;
+    return (uint8_t)(m & k);
 }
 /* [clash] helpers for sprites with no colour of their own (Pyjamarama's moving things take the cells' they
    cross): each byte of sprite id with pixels (bits) votes for the ink of the attribute under it (not where ink is

@@ -427,8 +427,9 @@ class Engine:
             rows.append(('Background', 'on' if self.opt(g, 'bg') else 'off', flip('bg')))
         rows.append(('Border', self.opt(g, 'border').capitalize(), cycle('border', ['full', 'mini', 'none'])))
         rows.append(('Bezel (full screen)', 'on' if self.opt(g, 'bezel') else 'off', flip('bezel')))
-        if not g or g.get('audio'):
-            rows.append(('Music', self.opt(g, 'music').capitalize(), cycle('music', ['beeper', 'synth'])))
+        if not g or g.get('audio') or g.get('ay'):   # beeper, and synth and AY where the game has them
+            music = ['beeper'] + (['synth'] if not g or g.get('audio') else []) + (['ay'] if g and g.get('ay') else [])
+            rows.append(('Music', 'AY' if self.opt(g, 'music') == 'ay' else self.opt(g, 'music').capitalize(), cycle('music', music)))
         if not g or g.get('stereo'):   # only where it does something (recomp.stereo_of)
             rows.append(('Stereo', 'on' if self.opt(g, 'stereo') else 'off', flip('stereo')))
         rows.append(('Shader', shader_label(self.opt(g, 'shader')), cycle('shader', self.shader_list(g))))
