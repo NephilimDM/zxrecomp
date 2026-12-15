@@ -34,12 +34,16 @@ DEFAULTS = {'fullscreen': False, 'clash': False, 'bg': False, 'border': 'mini', 
 # player's launcher downloads those of its games with Bezel on (as RetroPie's downloader does), never in the release
 BEZELS = ('https://raw.githubusercontent.com/thebezelproject/bezelproject-ZXSpectrum/master/retroarch/overlay/'
           'GameBezels/ZXSpectrum/')
-BEZEL_NAMES = {'IK+': 'International Karate+', 'Saboteur!': 'Saboteur', 'Saboteur II': 'Saboteur II - Avenging Angel'}
+BEZEL_NAMES = {'IK+': 'International Karate+', 'Saboteur!': 'Saboteur', 'Saboteur II': 'Saboteur II - Avenging Angel',
+               "Daley Thompson's Decathlon: Day 1": "Daley Thompson's Decathlon",   # one frame for both days
+               "Daley Thompson's Decathlon: Day 2": "Daley Thompson's Decathlon",
+               'Dizzy': 'Dizzy - The Ultimate Cartoon Adventure', 'Treasure Island Dizzy': 'Dizzy II - Treasure Island Dizzy',
+               'Fantasy World Dizzy': 'Dizzy III - Fantasy World Dizzy', 'Tornado Low Level': 'T.L.L. - Tornado Low Level'}
 
 
 def bezel_name(title):
-    """The Bezel Project's file of a game: "Atic Atac (Europe).png", "Great Escape, The (Europe).png" (all 30 checked
-    against its list, 2026-12-06)."""
+    """The Bezel Project's file of a game: "Atic Atac (Europe).png", "Great Escape, The (Europe).png" (all 42 checked
+    against its list, 2026-12-15)."""
     t = BEZEL_NAMES.get(title, title)
     return (t[4:] + ', The' if t.startswith('The ') else t) + ' (Europe).png'
 
