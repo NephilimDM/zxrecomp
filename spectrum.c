@@ -1248,8 +1248,9 @@ static void draw_help(void) {
 /* three pages: the menu; the cheats ([[cheat]]), which its Cheats item opens; the shaders, which Enter on its Shader
  * item or Shift+F2 opens (the user: as the menu, not a Windows window) */
 #define MAX_SHADE 64   /* shaders listed (F2 goes through any number) */
+#define MAX_CHEAT 16   /* [[cheat]]s a game may have (recomp.py's MAX_CHEAT) */
 enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_STEREO, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
-       M_CHEAT, M_SHADE = M_CHEAT + 8, M_ITEMS = M_SHADE + MAX_SHADE };
+       M_CHEAT, M_SHADE = M_CHEAT + MAX_CHEAT, M_ITEMS = M_SHADE + MAX_SHADE };
 static const char *const menu_names[M_ITEMS] = { "Back to the game", "Save state", "Load state", "Shader", "Colour fix", "Background", "Music",
                                                  "Stereo", "Rumble", "Border", "Full screen", "Bezel (full screen)",
                                                  "Keys and controller", "Cheats", "Quit", "Back to the menu" };
@@ -1280,8 +1281,8 @@ static unsigned toast_until;
 static void toast_show(const char *s) { snprintf(toast, sizeof toast, "%s", s); toast_until = frame_no + 125; }
 static int menu_page;     /* 0 the menu, 1 the cheats, 2 the shaders */
 static int shade_orig, shade_key;   /* the shaders' page: the one in use when it opened; opened by Shift+F2 (back: the game) */
-static int cheat_on[8];   /* [[cheat]]: switched in the menu, off at start; on, its pokes are written every frame */
-static int cheat_count(void) { int n = 0; while (n < 8 && game_cheats[n]) n++; return n; }
+static int cheat_on[MAX_CHEAT];   /* [[cheat]]: switched in the menu, off at start; on, its pokes are written every frame */
+static int cheat_count(void) { int n = 0; while (n < MAX_CHEAT && game_cheats[n]) n++; return n; }
 static const char *menu_name(int i) {
     return i >= M_SHADE ? video_name(i - M_SHADE) : i >= M_CHEAT ? game_cheats[i - M_CHEAT]
          : i == M_BACK && menu_page == 2 && shade_key ? "Back to the game" : menu_names[i];
@@ -1350,7 +1351,7 @@ static void hiscore_write(void) {   /* the record if it changed: a new file rena
 static void hiscore_frame(void) {
     int cheat = 0;
     if (!hs_on || !hs_restored || hs_cheated) return;
-    for (int i = 0; i < 8; i++) cheat |= cheat_on[i];
+    for (int i = 0; i < MAX_CHEAT; i++) cheat |= cheat_on[i];
     if (cheat || frame_no - hs_written >= 50) hiscore_write();   /* a cheat just on: the record made before it first */
     hs_cheated = cheat;
 }
@@ -2492,7 +2493,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--no-contention")) contention = 0;   /* tests: verify.py against SkoolKit's Simulator */
         else if (!strcmp(argv[i], "--stereo")) stereo = 1, given |= 16;   /* start with Stereo on (--wav: tests) */
         else if (!strcmp(argv[i], "--bezel") && i + 1 < argc) bezel_file = argv[++i];   /* a frame at full screen (QOI) */
-        else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) cheat_on[atoi(argv[++i]) & 7] = 1;   /* cheat N (0-7) on */
+        else if (!strcmp(argv[i], "--cheat") && i + 1 < argc) {   /* cheat N (from 0) on */
+            int n = atoi(argv[++i]);
+            if (n >= 0 && n < cheat_count()) cheat_on[n] = 1;
+        }
         else if (!strcmp(argv[i], "--hiscore")) hs_test = 1;   /* [hiscore] in a test run too (its .hiscore next to the exe) */
         else if (!strcmp(argv[i], "--menu") && i + 1 < argc) {   /* --shot: the menu on item N (the cheats' page from M_BACK) */
             menu_on = 1; menu_sel = atoi(argv[++i]); menu_page = menu_sel >= M_SHADE ? 2 : menu_sel >= M_BACK;

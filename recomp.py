@@ -46,6 +46,7 @@ C_REGS = {'A': 'rA', 'F': 'rF', 'B': 'rB', 'C': 'rC', 'D': 'rD', 'E': 'rE', 'H':
 JOYSTICKS = ('kempston', 'sinclair1', 'sinclair2', 'cursor', 'keys')   # keys: [pad] left/right/up/down/fire
 JOY_DIRS = ('left', 'right', 'down', 'up', 'fire')   # order of game_joy_keys (spectrum.c J_ bits)
 PAD_BUTTONS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'back')
+MAX_CHEAT = 16   # [[cheat]]s a game may have (spectrum.c's MAX_CHEAT)
 KEY_ROWS = ('CAPS Z X C V', 'A S D F G', 'Q W E R T', '1 2 3 4 5',
             '0 9 8 7 6', 'P O I U Y', 'ENTER L K J H', 'SPACE SYM M N B')
 
@@ -1655,6 +1656,8 @@ def translate(cfg_file, out_dir, tape=None):
     # (spectrum.c), so a poked byte may hold the game's value or the cheat's: both are code where it is code
     # ([smc] variants) and read at run time where it is an operand
     cheat_vol, own_smc = set(), set(smc)
+    if len(cfg.get('cheat', [])) > MAX_CHEAT:
+        sys.exit(f'{len(cfg["cheat"])} cheats: {MAX_CHEAT} at most (MAX_CHEAT here and in spectrum.c)')
     for cheat in cfg.get('cheat', []):
         for a, v in cheat['pokes']:
             smc[a] = sorted(set(smc.get(a, [])) | {mem[a], v})
