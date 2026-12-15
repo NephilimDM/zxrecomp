@@ -28,7 +28,8 @@ class Sprite:
     """A game's frames and props at a window's scale: (n, w, h) of the strip, k, the drawings' middles and widest."""
     def __init__(self, g, walk_png, props_png, s):
         spec, strip = g['walk'], Image.open(io.BytesIO(walk_png)).convert('RGBA')
-        n, h = len(spec.get('parts') or spec['frames']), strip.height
+        frames = spec.get('parts') or spec['frames']   # a count for a wireframe walk (Elite's ship: frames = 8)
+        n, h = frames if isinstance(frames, int) else len(frames), strip.height
         w = strip.width // n
         tall = h + spec.get('fly', 0) + 2 * bool(spec.get('fly'))
         k = max(1, int(WALK_HIGH * s / tall))
@@ -162,8 +163,11 @@ class Walker:
         moves = self.sprite.spec.get('moves')
         return sum(moves) / len(moves) if moves else WALK_STEP * self.sprite.spec.get('speed', 1)
 
+    def leap_pace(self):   # over a prop: leap_speed times as fast (the Dizzy games' somersault: the user, faster)
+        return self.pace() * self.sprite.spec.get('leap_speed', 1)
+
     def leap_for(self, ob):
-        top, pace = self.top(), self.pace()
+        top, pace = self.top(), self.leap_pace()
         x0, y0, x1, y1 = ob['box']
         over = (self.sprite.widest + x1 - x0) / pace + 2 + 2 * (pace > WALK_STEP)
         tall = ob['h'] - y0
@@ -230,13 +234,15 @@ class Walker:
                 for ob in self.obstacles:
                     mid = ob['x'] + (ob['box'][0] + ob['box'][2]) / 2
                     leap = self.leap_for(ob)
-                    if 0 < (mid - me) * self.way <= leap * self.pace() / 2:
+                    if 0 < (mid - me) * self.way <= leap * self.leap_pace() / 2:
                         self.hop, self.leap = self.t, leap
                         break
             end = (self.X(1824) - self.X(96)) // k - w
             shifted, moves, cyc = spec.get('shifted'), spec.get('moves'), self.cycle(n)
             if moves:
                 step = moves[self.k_frame % n]
+            if self.hop is not None and spec.get('props'):
+                step *= spec.get('leap_speed', 1)
             ahead = self.x + self.way * step * (cyc if shifted else 1)
             if shifted and self.k_frame % cyc or 0 <= ahead <= end:
                 self.x += self.way * step

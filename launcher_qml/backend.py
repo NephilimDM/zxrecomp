@@ -12,6 +12,7 @@ import json
 import multiprocessing
 import os
 import queue
+import sys
 import threading
 import time
 import urllib.parse
@@ -379,7 +380,11 @@ class Backend(QObject):
             if key not in self.sprites:
                 data = self.app.game_file(g, 'WALK', 'walk.png')
                 props = self.app.game_file(g, 'PROPS', 'props.png') if g['walk'].get('props') else None
-                self.sprites[key] = Sprite(g, data, props, self.walker.s) if data else None
+                try:
+                    self.sprites[key] = Sprite(g, data, props, self.walker.s) if data else None
+                except Exception as e:   # a walk the walker cannot draw: none, not the last game's still walking
+                    print(f'walker: {name}: {e!r}', file=sys.stderr)
+                    self.sprites[key] = None
             sprite = self.sprites[key]
         self.walker.show(g, sprite)
         if sprite is None:
