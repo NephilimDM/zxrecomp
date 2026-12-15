@@ -1258,15 +1258,17 @@ def write_icon(out_dir, mem, icon):
     return window_icon
 
 
-def load_tape(tape, start, out_dir, mem, code, copies=(), block=1):
+def load_tape(tape, start, out_dir, mem, code, copies=(), block=1, press=()):
     """Load a TZX/TAP as a Spectrum would (SkoolKit's tap2sna), stopping at the game's start
     address: memory and registers at that moment start the game. Returns (registers, state).
     copies ([[copy]]) only for the comparison with the skool file, which has them.
     block (game.toml tape_start): the tape's first block to play, for a game that is not the
     tape's first program (Daley Thompson's Decathlon: both days on one tape); a tape without
-    that block holds the program alone, and plays from its start."""
-    with open(tape, 'rb') as f:   # cached per tape content, start address and first block
-        tag = zlib.crc32(f.read() + start.to_bytes(2, 'little') + bytes([block - 1]))
+    that block holds the program alone, and plays from its start.
+    press (game.toml tape_press): "N:KEYS", tap2sna's --press: the tape paused at block N and the keys pressed (T.L.L.'s
+    BASIC waits for a key before its loader)."""
+    with open(tape, 'rb') as f:   # cached per tape content, start address, first block and keys pressed
+        tag = zlib.crc32(f.read() + start.to_bytes(2, 'little') + bytes([block - 1]) + ' '.join(press).encode())
     name = f'tape-{tag:08x}.z80'
     z80 = None if isinstance(out_dir, dict) else os.path.abspath(os.path.join(out_dir, name))
     if z80 is None or not os.path.exists(z80):
@@ -1283,7 +1285,8 @@ def load_tape(tape, start, out_dir, mem, code, copies=(), block=1):
             nowhere = os.path.join(tempfile.gettempdir(), name)   # named for tap2sna's message, never written
             try:
                 try:
-                    tap2sna.main(['--start', str(start), '--tape-start', str(block), os.path.basename(tape), z80 or nowhere])
+                    keys = [a for k in press for a in ('--press', k)]
+                    tap2sna.main(['--start', str(start), '--tape-start', str(block)] + keys + [os.path.basename(tape), z80 or nowhere])
                 except SkoolKitError:   # no such block: a tape of this program alone (Day 2 on a TZX of its own)
                     if block == 1:
                         raise
@@ -1340,7 +1343,7 @@ def start_memory(cfg, cfg_dir, out_dir, tape=None):
         pc = load_snapshot(tape, mem)[-1]
         start = pc if pc >= 0x4000 else start
     else:
-        load_tape(tape, start, out_dir, mem, [], block=cfg.get('tape_start', 1))
+        load_tape(tape, start, out_dir, mem, [], block=cfg.get('tape_start', 1), press=cfg.get('tape_press', []))
     apply_copies(mem, cfg)
     return mem, start
 
@@ -1618,7 +1621,7 @@ def translate(cfg_file, out_dir, tape=None):
             cfg['wait_key'] = False
     elif tape:   # memory and registers from loading the tape
         regs, state = load_tape(tape, start, out_dir, mem, code if 'skool' in cfg else [], cfg.get('copy', []),
-                                cfg.get('tape_start', 1))
+                                cfg.get('tape_start', 1), cfg.get('tape_press', []))
     cfg['_vtape'] = virtual_tape(cfg, tape)
     cfg['_bank'] = bank_block(cfg, tape)
     kept = [(c['to'], bytes(mem[c['to']:c['to'] + copy_len(c)])) for c in cfg.get('copy', []) if c.get('swap')]

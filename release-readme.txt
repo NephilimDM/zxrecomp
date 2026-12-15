@@ -45,7 +45,7 @@ How to use
    a game or a video plays; off at first when your games have Batocera's videos), the games
    folder, "Build every game again" (after updating ZX
    Recomp, so that every built game gets its fixes), About, and the way out to the desktop.
-   18 games keep their record (high score or table of names) from one session to the next, in
+   21 games keep their record (high score or table of names) from one session to the next, in
    <Title>.hiscore next to the game; not when a cheat has been on.
 5. The built games are all in the Games folder, Games\<Title>.exe, and also run on their own;
    next to each one its own files, named after it: <Title>.zxbg (the backgrounds), <Title>.ini
@@ -169,6 +169,9 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Fantasy World Dizzy (Code Masters, 1989): "Dizzy 3 - Fantasy World Dizzy (1989)(Code
   Masters)(48K-128K)" as .tzx (= "Dizzy III - Fantasy World Dizzy (Europe)"), also its [a] and
   [a2] .tzx and the (128K) .tap; no snapshot
+- Tornado Low Level (Vortex Software, 1984): "T.L.L. (1984)(Vortex)[aka Tornado Low Level]" as
+  .tzx ([a3] in older TOSEC sets; = "T.L.L. - Tornado Low Level (Europe)"), .tap or .z80, also
+  its [a] and [a2] .z80 (not the .sna release nor the other [a] dumps: their code differs)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -212,7 +215,8 @@ In the games
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
-  Skool Daze; Cyclone's sea moves with its waves), on and off with F4 or in the menu
+  Skool Daze; the water of Cyclone and Tornado Low Level moves with its waves), on and off with
+  F4 or in the menu
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
   menu's Shader), F5 reload
   shaders, F3 colour clash fix (starts off; the games that have one), F4 background,
@@ -422,6 +426,12 @@ Kempston's fire the Kempston. Controller: stick or D-pad moves, A jumps, B picks
 and B starts. F3: Dizzy and the things each in their own colour. F4: the kingdom by day behind the
 rooms (the dungeon, the hills with a castle, the sky, the market square's plain). F7: Beeper or AY
 (the 128K's music; the 48K has no tune). Stereo: the AY's channels. Rumble: a life lost.
+Tornado Low Level: any key on the title, then the menu: 1 keyboard, 2 Interface II, 3 starts, 4
+instructions (it starts on a Kempston joystick). Keys: 1 up, Q down, G left, H right, X takes off
+and sweeps the wings, M the map, Z and P together abort the mission. Controller: stick forward
+dives, back climbs, left/right turn, A takes off and sweeps the wings, X the map, START = 3.
+F4: painted water with moving waves under the landscape (the sea, the rivers and the lakes).
+Rumble: a Tornado lost, a target destroyed.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

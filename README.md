@@ -17,8 +17,8 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
 - Stereo: the sounds from where they happen on the screen, on the beeper too (in 30 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 37 games)
-- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 18 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 38 games)
+- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 21 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
 ## Supported games
@@ -60,6 +60,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - The Great Escape (Ocean Software, 1986)
 - The Trap Door (Piranha, 1986)
 - The Way of the Exploding Fist (Melbourne House, 1985)
+- Tornado Low Level (Vortex Software, 1984)
 - Treasure Island Dizzy (Code Masters, 1988)
 - Underwurlde (Ultimate Play the Game, 1984)
 - Zombie Zombie (Quicksilva, 1984)
