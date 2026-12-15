@@ -914,16 +914,11 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_moves = {int(bool(bg.get("move_at")))};',
            f'const int game_bg_wrap_y = {int(bool(bg.get("wrap_y") or bg.get("move_at")))};',
            # [[backgrounds.hole]]: while when holds, the paper of these runs of pixels hides the picture
-           # (1), or with from = [dx, dy] shows the picture's part that far away instead (2), or with show = true
-           # shows it even where fill does not reach (3); the first wins
+           # (1), or with from = [dx, dy] shows the picture's part that far away instead, also where fill does not
+           # reach (2), or with show = true shows it even where fill does not reach (3), or with through = [inks]
+           # lets fill pass the pixels of those inks there (4: *dx their mask); the first wins
            'int game_bg_hole(int x, int y, int *dx, int *dy) {',
-           *[f'    static const short h{i}[][3] = {{{", ".join("{%d, %d, %d}" % tuple(r) for r in h["runs"])}}};\n'
-             f'    if (y >= {min(r[0] for r in h["runs"])} && y <= {max(r[0] for r in h["runs"])} && ({h.get("when", "1")}))\n'
-             f'        for (int i = 0; i < {len(h["runs"])}; i++)\n'
-             f'            if (h{i}[i][0] == y && x >= h{i}[i][1] && x < h{i}[i][2]) '
-             + (f'{{ *dx = {h["from"][0]}; *dy = {h["from"][1]}; return 2; }}' if 'from' in h
-                else 'return 3;' if h.get('show') else 'return 1;')
-             for i, h in enumerate(bg.get('hole', []))],
+           *[bg_hole_c(i, h) for i, h in enumerate(bg.get('hole', []))],
            '    return 0;\n}',
            # F1 help: [about] controls (the controller line is generated from [pad] instead)
            'const char *const game_help_keys[] = ' + c_strings(
@@ -1441,6 +1436,22 @@ def qoi(w, h, rgb):
     if run:
         out.append(0xC0 | (run - 1))
     return bytes(out + bytes(7) + bytes((1,)))
+
+
+def bg_hole_c(i, h):
+    """A [[backgrounds.hole]]'s part of game_bg_hole: its runs sorted by row, with each row's first run (row index ry):
+    called for every pixel of the area each frame, a row's runs are looked at, not all (TID's rock: ~200 runs a room)."""
+    runs = sorted(h['runs'])
+    y0, y1 = runs[0][0], runs[-1][0]
+    first = [next((k for k, r in enumerate(runs) if r[0] >= y), len(runs)) for y in range(y0, y1 + 2)]
+    found = (f'{{ *dx = {h["from"][0]}; *dy = {h["from"][1]}; return 2; }}' if 'from' in h
+             else f'{{ *dx = {sum(1 << c for c in h["through"])}; return 4; }}' if 'through' in h
+             else 'return 3;' if h.get('show') else 'return 1;')
+    return (f'    static const short h{i}[][3] = {{{", ".join("{%d, %d, %d}" % tuple(r) for r in runs)}}};\n'
+            f'    static const unsigned short r{i}[] = {{{", ".join(map(str, first))}}};\n'
+            f'    if (y >= {y0} && y <= {y1} && ({h.get("when", "1")}))\n'
+            f'        for (int i = r{i}[y - {y0}]; i < r{i}[y - {y0} + 1]; i++)\n'
+            f'            if (x >= h{i}[i][1] && x < h{i}[i][2]) {found}')
 
 
 def bg_picture_size(bg):

@@ -608,6 +608,10 @@ static void bank_swap(void) {
     memcpy(mem + 0xC000, bank_other, sizeof t);
     memcpy(bank_other, t, sizeof t);
 }
+uint8_t mem48(uint16_t a) {   /* the 48K's byte at a, also while the bank is in (game.toml's expressions: the Dizzy games'
+    room, which their AY tune's bank hides for the whole tune) */
+    return bank_in && a >= 0xC000 ? bank_other[a - 0xC000] : mem[a];
+}
 static void bank_page(uint8_t v) {
     uint8_t in = (v & 7) == game_bank_page;
     if (in != bank_in) { bank_swap(); bank_in = in; }
@@ -1021,6 +1025,7 @@ static void place_background(void) {   /* after drawing the frame */
     int qx1 = qx0 + game_bg_paper[2], qy1 = qy0 + game_bg_paper[3];
     int sw = game_bg_size[0], sh = game_bg_size[1], cur = bg_on ? game_background() : -1, tx, ty;
     int hires = gl_ok && video_background_hires(), tmask, cx0, cy0, cx1, cy1, npatch = 0, cells;
+    int plain_x = -1, plain_y = -1;   /* the last pixel that showed the picture's own part (not a hole's from) */
     static uint8_t plain[24][32];   /* empty_cells: the cells of one transparent colour this frame */
     const Background *b;
     VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
@@ -1059,8 +1064,16 @@ static void place_background(void) {   /* after drawing the frame */
         int n = 0, r = (game_bg_fill_gap + 1) / 2, pass = r ? 4 : 1;
         memset(reach, 0, SW * SH);
         for (int y = cy0; y < cy1; y++)
-            for (int x = cx0; x < cx1; x++)
+            for (int x = cx0; x < cx1; x++) {
+                int ink, hy;
                 m[y * SW + x] = (uint8_t)bg_shows(x, y, qx0, qy0, qx1, qy1, tmask);
+                if (!m[y * SW + x] && game_bg_hole(x - BORDER, y - BORDER, &ink, &hy) == 4) {   /* through: it passes these
+                    inks' pixels (TID's palm fronds, which close the gap under two crowns), still drawn */
+                    uint32_t c0 = pix[y * SW + x] | 0xFF000000;
+                    for (int c = 0; c < 8; c++)
+                        if ((ink >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8])) m[y * SW + x] = 1;
+                }
+            }
         /* fill_gap: openings that narrow between the other pixels stop it (IK+'s fighters, whose outlines have
            gaps in some frames): it floods what has no wall within r, then grows r back; a wall is a pixel that
            does not show it with another such in its 3 x 3 (a lone one, a shadow's dot, is none) */
@@ -1123,7 +1136,7 @@ static void place_background(void) {   /* after drawing the frame */
                                    && plain[(y - BORDER) >> 3][(x - BORDER) >> 3]
                              : bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
             int hole = show && !in_border ? game_bg_hole(x - BORDER, y - BORDER, &hx, &hy) : 0;
-            if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3) show = 0;   /* 3: shows anyway */
+            if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3 && hole != 2) show = 0;   /* 3 and 2 (from): show anyway */
             if (show) {
                 int u = ((int)(bg_x + 0.5f) + x - ax) % sw, v = (int)(bg_y + 0.5f) + y - ay;
                 if (game_bg_moves) {   /* turned round the area's centre (rx, ry from it), wrapping both ways */
@@ -1137,12 +1150,15 @@ static void place_background(void) {   /* after drawing the frame */
                 if (hole == 2) {           /* the picture's part hx, hy away */
                     u = ((u + hx) % sw + sw) % sw;
                     v += hy;
-                    if (hires) {
+                    if (hires) {   /* the row's last patch goes on over what the frame covers between (ink, paper that
+                                      stays): only a pixel of the picture's own part there starts another (TID's sand:
+                                      its dots made thousands of patches, past VIDEO_PATCHES) */
                         VideoPatch *q = npatch ? &patch[npatch - 1] : NULL;
-                        if (q && q->y == y && q->x + q->w == x && q->dx == hx && q->dy == hy) q->w++;
+                        if (q && q->y == y && q->dx == hx && q->dy == hy && !(plain_y == y && plain_x >= q->x + q->w))
+                            q->w = (short)(x - q->x + 1);
                         else if (npatch < VIDEO_PATCHES) patch[npatch++] = (VideoPatch){ (short)x, (short)y, 1, (short)hx, (short)hy };
                     }
-                }
+                } else plain_x = x, plain_y = y;
                 *p = hires ? 0 : b->small[(v < 0 ? 0 : v < sh ? v : sh - 1) * sw + u];   /* 0: video.c draws it behind */
             }
         }

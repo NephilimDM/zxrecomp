@@ -118,6 +118,7 @@ extern const int game_bank_page;
 extern const uint16_t game_bank_flag;
 extern const uint8_t game_bank_map[2048];
 extern uint8_t bank_in;   /* the bank is paged in: from $C000 its bytes and its code */
+uint8_t mem48(uint16_t a);   /* the 48K's byte, also while the bank is in */
 void ovl_pick(void);
 int ovl_code(uint16_t a);
 void trace(uint16_t a);
