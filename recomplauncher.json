@@ -63,8 +63,8 @@
     { "id": "elite", "name": "Elite", "args": ["--select", "elite"] },
     { "id": "rtype", "name": "R-Type", "args": ["--select", "rtype"] },
     { "id": "dizzy", "name": "Dizzy", "args": ["--select", "dizzy"] },
-    { "id": "treasureislanddizzy", "name": "Treasure Island Dizzy", "args": ["--select", "treasureislanddizzy"] },
-    { "id": "fantasyworlddizzy", "name": "Fantasy World Dizzy", "args": ["--select", "fantasyworlddizzy"] },
+    { "id": "treasureislanddi", "name": "Treasure Island Dizzy", "args": ["--select", "treasureislanddizzy"] },
+    { "id": "fantasyworlddizz", "name": "Fantasy World Dizzy", "args": ["--select", "fantasyworlddizzy"] },
     { "id": "tll", "name": "Tornado Low Level", "args": ["--select", "tll"] }
   ]
 }
