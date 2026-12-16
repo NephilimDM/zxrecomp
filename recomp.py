@@ -740,7 +740,7 @@ def pad_more(pad):
     """[pad.lt] (with the left trigger held, button = "key" or "key key", both at once; help: the lines shown while it
     is held) and [[pad.type]] (when: a C expression, true while the game waits for a key of a number or a name, or at: the
     instructions it goes round waiting for it, or both; keys: the
-    ones to choose from, "*" the whole keyboard; leave: the key that gives up, if any; or stick: the three keys that the
+    ones to choose from, "*" the whole keyboard (top: above the picture when there is no border, for a game that writes at the bottom); leave: the key that gives up, if any; or stick: the three keys that the
     stick's left and right and A press then, as at "press any key") -> the C lines of spectrum.c's pad_lt and pad_type."""
     lt, codes = pad.get('lt', {}), [[-2, -2] for _ in PAD_LT]
     if isinstance(lt, str):   # an ordinary button
@@ -766,7 +766,7 @@ def pad_more(pad):
     return [f'const signed char game_pad_lt[{len(PAD_LT)}][2] = {{{", ".join(f"{{{a}, {b}}}" for a, b in codes)}}};   /* {" ".join(PAD_LT)} */',
             f'const char *const game_pad_lt_help[] = {c_strings(lines)};',
             'const PadType game_pad_type[] = {' + ', '.join(
-                [f'{{"{t.get("keys", "")}", {spectrum_key(t["leave"], "[[pad.type]] leave") if "leave" in t else -2}, {{'
+                [f'{{"{t.get("keys", "")}{"^" if t.get("top") else ""}", {spectrum_key(t["leave"], "[[pad.type]] leave") if "leave" in t else -2}, {{'
                  + ', '.join(str(spectrum_key(k, '[[pad.type]] stick')) for k in t.get('stick', 'ENTER ENTER ENTER').split()) + '}}' for t in types]
                 + ['{NULL, -2, {0, 0, 0}}']) + '};',
             'int game_pad_typing(void) { return ' + ''.join(

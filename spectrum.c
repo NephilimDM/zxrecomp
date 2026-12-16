@@ -1241,10 +1241,20 @@ static int help_text(int gap) {   /* gap 1: a blank row between sections; return
  * the Spectrum's 40 keys, below */
 #define LT_SHOW 12   /* frames the trigger is held before its list comes up */
 static int lt_frames, pad_used, type_set, type_at, type_show;
-static void pad_band(int row, int rows) {
-    for (int i = row * 8 * SW; i < (row + rows) * 8 * SW; i++) pix[i] = 0xFF000000;
+static void pad_band(int row, int rows) {   /* black; with no border, over the game: see-through (the user, 2026-12-16) */
+    for (int i = row * 8 * SW; i < (row + rows) * 8 * SW; i++) {
+        const uint32_t c = pix[i];   /* premultiplied: where the [backgrounds] picture shows through (alpha 0) it is darkened too */
+        pix[i] = border_px ? 0xFF000000
+               : ((c >> 24) * 2 / 5 + 153) << 24 | (c >> 16 & 255) * 2 / 5 << 16 | (c >> 8 & 255) * 2 / 5 << 8 | (c & 255) * 2 / 5;
+    }
+}
+static void pad_text(int x, int y, const char *s, int n, uint32_t colour) {   /* on a band: with a black edge where the game shows through */
+    if (!border_px)
+        for (int d = 0; d < 9; d++) text_at(x + d % 3 - 1, y + d / 3 - 1, s, n, 0xFF000000);
+    text_at(x, y, s, n, colour);
 }
 int pad_asked;   /* z80.h */
+static int kb_top;   /* with no border: above, the game writes at the bottom ([[pad.type]] top) */
 static int kb_on, kb_back, kb_row = 2, kb_col = 4, kb_shift;   /* opened by the player; BACK pressed; the key under the cursor; CAPS 1, SYMBOL SHIFT 2 waiting for the next key */
 static int kb_shown(void) { return kb_on || (type_show && game_pad_type[type_set - 1].keys[0] == '*'); }
 static const char kb_keys[4][11] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL\1", "\2ZXCVBNM\3\4" };   /* 1 ENTER, 2 CAPS SHIFT, 3 SYMBOL SHIFT, 4 SPACE */
@@ -1252,10 +1262,10 @@ static int kb_code(int r, int c) { return c < 5 ? (3 - r) * 8 + c : (4 + r) * 8 
 static void draw_kb(void) {
     static const char names[4][4] = { "ENT", "CAP", "SYM", "SPC" };
     static const char hint[] = "X enter B delete Y space BACK close";
-    const int y0 = SH - 32, w = 24;
-    pad_band(SH / 8 - 4, 4);
-    pad_band(0, 1);
-    text_at((SW - (int)(sizeof hint - 1) * FW) / 2, 1, hint, (int)sizeof hint - 1, palette[7]);
+    const int over = !border_px && kb_top, y0 = over ? 0 : SH - 32, w = 24;
+    pad_band(y0 / 8, 4);
+    pad_band(over ? 4 : 0, 1);
+    pad_text((SW - (int)(sizeof hint - 1) * FW) / 2, over ? 33 : 1, hint, (int)sizeof hint - 1, palette[7]);
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 10; c++) {
             const char *s = kb_keys[r] + c;
@@ -1263,7 +1273,8 @@ static void draw_kb(void) {
             int down = (*s == 2 && kb_shift & 1) || (*s == 3 && kb_shift & 2);
             if (at || down)
                 for (int j = y - 1; j < y + FW; j++) for (int k = -1; k <= n * FW; k++) pix[j * SW + x + k] = palette[at ? 14 : 13];
-            text_at(x, y, n == 3 ? names[*s - 1] : s, n, at || down ? 0xFF000000 : palette[15]);
+            if (at || down) text_at(x, y, n == 3 ? names[*s - 1] : s, n, 0xFF000000);
+            else pad_text(x, y, n == 3 ? names[*s - 1] : s, n, palette[15]);
         }
 }
 static void draw_lt(void) {
@@ -1273,7 +1284,7 @@ static void draw_lt(void) {
     pad_band(0, top);
     pad_band(SH / 8 - (n - top), n - top);
     for (int i = 0; i < n; i++)
-        text_at(4, (i < top ? i : SH / 8 - n + i) * 8 + 1, game_pad_lt_help[i], (int)strlen(game_pad_lt_help[i]), palette[15]);
+        pad_text(4, (i < top ? i : SH / 8 - n + i) * 8 + 1, game_pad_lt_help[i], (int)strlen(game_pad_lt_help[i]), palette[15]);
 }
 static void draw_type(void) {
     const PadType *t = &game_pad_type[type_set - 1];
@@ -1283,9 +1294,10 @@ static void draw_type(void) {
     for (int i = 0; i < n; i++) {
         if (i == type_at)
             for (int y = y0 - 1; y < y0 + FW; y++) for (int k = -1; k < FW; k++) pix[y * SW + x + i * 2 * FW + k] = palette[14];
-        text_at(x + i * 2 * FW, y0, t->keys + i, 1, i == type_at ? 0xFF000000 : palette[15]);
+        if (i == type_at) text_at(x + i * 2 * FW, y0, t->keys + i, 1, 0xFF000000);
+        else pad_text(x + i * 2 * FW, y0, t->keys + i, 1, palette[15]);
     }
-    text_at((SW - (int)strlen(hint) * FW) / 2, y0 + 8, hint, (int)strlen(hint), palette[7]);
+    pad_text((SW - (int)strlen(hint) * FW) / 2, y0 + 8, hint, (int)strlen(hint), palette[7]);
 }
 static void draw_help(void) {
     int rows = SH / 8, gap, row;
@@ -1997,6 +2009,8 @@ static void pad_type(XINPUT_GAMEPAD *g) {
         else if (kb_shown()) { if (!kb_on) closed = 28; kb_on = type_show = 0; }
         else kb_on = 1;
     }
+    if (set) kb_top = !strcmp(game_pad_type[set - 1].keys, "*^");
+    else if (!kb_on && !type_show) kb_top = 0;
     if (test_frames && set && !type_show) fprintf(stderr, "typing %u %d\n", frame_no, set);   /* pad_play.py looks for it */
     if (set && !game_pad_type[set - 1].keys[0] && !kb_on) {   /* no keys to show: the stick and A press these ("press any key") */
         const signed char *k = game_pad_type[set - 1].stick;

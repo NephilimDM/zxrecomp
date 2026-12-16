@@ -231,7 +231,8 @@ In the games
 - The Spectrum's keyboard on the screen, for who plays with the controller only: BACK opens and
   closes it, in every game, and it opens by itself where a game asks for a word (names in the high
   scores, the blackboards, mission codes). Stick or D-pad to choose, A to press, X ENTER, B delete,
-  Y space; CAPS and SYM stay for the next key. The game goes on meanwhile. Where a game asks for a
+  Y space; CAPS and SYM stay for the next key. The game goes on meanwhile. It is in the border, or
+  see-through over the game when the border is off (F6). Where a game asks for a
   number or a letter, only those to choose from come up, at the top
 - In Elite, Back to Skool and Ant Attack the left trigger, held, gives the buttons the game's other
   commands, listed on the screen
