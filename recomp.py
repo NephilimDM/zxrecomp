@@ -683,12 +683,12 @@ def find_volatile(mem, found, smc):
             for off in range(ins.size):
                 owners.setdefault((a + off) & 0xFFFF, []).append((a, off, ins))
     writes = set()
-    for variants in found.values():
-        for _, ins in variants:
-            writes |= ins.writes
+    for a, variants in found.items():
+        for _, ins in variants:   # run_once code: what it writes into itself while it runs counts, the data put there after does not
+            writes |= ins.writes if a in ONCE else ins.writes - ONCE
     vol = set()
     for w in sorted(writes):
-        if w < 0x4000 or w in ONCE:
+        if w < 0x4000:
             continue
         for a, off, ins in owners.get(w, []):
             if off in ins.ops:
