@@ -1584,11 +1584,11 @@ static const char kb_keys[4][11] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL\1", 
 static int kb_code(int r, int c) { return c < 5 ? (3 - r) * 8 + c : (4 + r) * 8 + 9 - c; }   /* keyrow's */
 static void draw_kb(void) {
     static const char names[4][4] = { "ENT", "CAP", "SYM", "SPC" };
-    static const char hint[] = "X enter B delete Y space BACK close";
+    const char *hint = type_show && strchr(game_pad_type[type_set - 1].keys, '~') ? "X enter Y space BACK close" : "X enter B delete Y space BACK close";
     const int over = !border_px && kb_top, y0 = over ? 0 : SH - 32, w = 24;
     pad_band(y0 / 8, 4);
     pad_band(over ? 4 : 0, 1);
-    pad_text((SW - (int)(sizeof hint - 1) * FW) / 2, over ? 33 : 1, hint, (int)sizeof hint - 1, palette[7]);
+    pad_text((SW - (int)strlen(hint) * FW) / 2, over ? 33 : 1, hint, (int)strlen(hint), palette[7]);
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 10; c++) {
             const char *s = kb_keys[r] + c;
@@ -1611,8 +1611,9 @@ static void draw_lt(void) {
 }
 static void draw_type(void) {
     const PadType *t = &game_pad_type[type_set - 1];
-    const char *hint = t->leave >= 0 ? "A type X enter B delete BACK leave" : "A type X enter B delete";
-    int n = (int)strlen(t->keys), x = (SW - (2 * n - 1) * FW) / 2, y0 = SH > 192 ? 9 : 1;
+    char hint[40];
+    int n = (int)strcspn(t->keys, "~^"), x = (SW - (2 * n - 1) * FW) / 2, y0 = SH > 192 ? 9 : 1;
+    sprintf(hint, "A type X enter%s%s", strchr(t->keys, '~') ? "" : " B delete", t->leave >= 0 ? " BACK leave" : "");
     pad_band(0, SH > 192 ? 4 : 2);
     for (int i = 0; i < n; i++) {
         if (i == type_at)
@@ -2309,18 +2310,50 @@ static void pad_lt(XINPUT_GAMEPAD *g) {
             else if (i >= 14) g->sThumbRY = 0;
         }
 }
+int kb_typing(void) { return kb_on || type_show; }   /* [pad] flag_at */
+int kb_delete(void) {   /* [[pad.type]] delete: CAPS SHIFT + 0 pressed anew, for a game that has no delete of its own */
+    static int was;
+    const int now = !(keyrow[0] & 1) && !(keyrow[4] & 1), hit = now && !was;
+    was = now;
+    return hit;
+}
 /* The keyboard on the screen: the Spectrum's keys, for who has only the controller; BACK opens and closes it in every game
  * (let go alone: with START it is the menu) and does nothing else (the user, 2026-12-16). [[pad.type]]: the game waits for
  * a number or a name: a few keys in a row, or the whole keyboard, come up by themselves; BACK gives up, where the game has
  * a key for it. The stick or the D-pad chooses (kept held: on and on), A presses, X is ENTER, B deletes (CAPS SHIFT + 0), Y
  * is SPACE. CAPS and SYM stay for the next key. A key is down as long as
  * its button, 6 frames at least (24 in a row: Saboteur's blinking cursor reads the keys now and then), and no more once the game has taken it ([[pad.type]]: not waiting); pressed while the game
- * is not waiting yet, it comes then. Takes the stick and the buttons out of g meanwhile: the game goes on running */
+ * is not waiting yet, or faster than it takes them, they come in turn. Takes the stick and the buttons out of g meanwhile: the game goes on running */
+static int kb_key(int b, int full, signed char down[2]) {   /* the keys a button (A B X Y: 16 32 64 128; 256: leave) types; 0: none */
+    const PadType *t = &game_pad_type[type_set - 1];   /* not while !full: then there is one */
+    const int own = type_show != 0;
+    down[0] = down[1] = -2;
+    if (b & 16 && full) {
+        const char k = kb_keys[kb_row][kb_col];
+        if (k == 2 || k == 3) kb_shift ^= k - 1;
+        else {
+            down[0] = (signed char)kb_code(kb_row, kb_col);
+            if (kb_shift) down[1] = kb_shift & 1 ? 0 : 7 * 8 + 1;   /* both: extended mode, no game's */
+            kb_shift = 0;
+        }
+    } else if (b & 16) {
+        for (int r = 0; r < 4; r++) for (int c = 0; c < 10; c++)
+            if (kb_keys[r][c] == t->keys[type_at]) down[0] = (signed char)kb_code(r, c);
+    } else if (b & 64) down[0] = 6 * 8;                         /* ENTER */
+    else if (b & 32) {   /* CAPS SHIFT + 0, unless the game has no use for it */
+        if (!own || !strchr(t->keys, '~')) { down[0] = 0; down[1] = 4 * 8; }
+    }
+    else if (b & 128) down[0] = 7 * 8;                          /* SPACE */
+    else down[0] = t->leave;
+    return down[0] >= 0;
+}
 static void pad_type(XINPUT_GAMEPAD *g) {
-    static int was, held_for, want, button, down_for, closed, left;
+    static int was, held_for, button, down_for, closed, left;
     static signed char down[2] = { -2, -2 };
+    static struct { signed char key[2]; int button; } next[17];   /* typed faster than the game takes them: none is lost */
+    static int ahead, gap, kept;   /* how many; frames with no key between two; the button is still down for this one */
     static int asked, asked_for;
-    const int dirs = stick_dirs(g->sThumbLX, g->sThumbLY);
+    const int dirs = stick_dirs(g->sThumbLX, g->sThumbLY), busy = !pad_asked && asked_for;   /* its "at" not reached in this frame: it deals with a key */
     int now, hit, step, full, set;
     if (pad_asked) { asked = pad_asked; asked_for = 12; }   /* "at": a waiting loop may go round slower than the frames */
     else if (asked_for) { asked_for--; pad_asked = asked; }
@@ -2328,11 +2361,11 @@ static void pad_type(XINPUT_GAMEPAD *g) {
     pad_asked = 0;
     if (kb_back) {
         kb_back = 0;
-        if (type_show && !kb_shown() && game_pad_type[type_set - 1].leave >= 0) want = 256;
+        if (type_show && !kb_shown() && game_pad_type[type_set - 1].leave >= 0) { ahead = kb_key(256, 0, next[0].key); next[0].button = 256; }
         else if (kb_shown()) { if (!kb_on) closed = 28; kb_on = type_show = 0; }
         else kb_on = 1;
     }
-    if (set) kb_top = !strcmp(game_pad_type[set - 1].keys, "*^");
+    if (set) kb_top = strchr(game_pad_type[set - 1].keys, '^') != NULL;
     else if (!kb_on && !type_show) kb_top = 0;
     if (test_frames && set && !type_show) fprintf(stderr, "typing %u %d\n", frame_no, set);   /* pad_play.py looks for it */
     if (set && !game_pad_type[set - 1].keys[0] && !kb_on) {   /* no keys to show: the stick and A press these ("press any key") */
@@ -2349,55 +2382,43 @@ static void pad_type(XINPUT_GAMEPAD *g) {
     hit = now & ~was;
     was = now;
     if (down_for) {
-        if ((kb_on || set) && (down_for < (kb_shown() ? 6 : 24) || now & button)) { down_for++; press_two(down); }
-        else down_for = 0;
-    }
+        if (hit & button || !(now & button)) kept = 0;
+        if ((kb_on || set) && (down_for < (kb_shown() ? 6 : 24) || kept)) { down_for++; press_two(down); }
+        else { down_for = 0; gap = 5; }   /* the ROM takes the same key again after 5 frames without it */
+    } else if (gap) gap--;
     if (set && pad_used && !closed) {
-        if (set != type_set) type_at = 0;
-        if (!type_show && !kb_on) hit = want = 0;   /* what was held when it came up is not for it */
+        if (set != type_set) type_at = ahead = 0;
+        if (!type_show && !kb_on) hit = ahead = 0;   /* what was held when it came up is not for it */
         type_set = set;
         type_show = 28;   /* not waiting for a moment: Elite lets 20 frames go by between two keys */
     } else if (type_show) type_show--;
     if (closed) closed = set ? 28 : closed - 1;   /* closed by the player: not again until the game has stopped waiting a while */
     if (!pad_used) type_show = kb_on = 0;
     if (!type_show && !kb_on) {   /* the buttons still down when it went are not the game's till let go */
-        want = 0;
+        ahead = 0;
         left &= now;
         for (int i = 0; i < 4; i++) if (left & 16 << i) g->wButtons &= (WORD)~pad_buttons[i];
         return;
     }
     left = now;
     full = kb_shown();
-    if (hit & 0xF0) want = hit & 0xF0;
     held_for = now & 15 ? held_for + 1 : 0;
     step = held_for == 1 || (held_for > 15 && held_for % 4 == 0) || hit & 15;
     if (step && full) {
         kb_col = (kb_col + (now & 2 ? 1 : now & 1 ? 9 : 0)) % 10;
         kb_row = (kb_row + (now & 8 ? 1 : now & 4 ? 3 : 0)) % 4;
     } else if (step && set) {
-        int n = (int)strlen(game_pad_type[set - 1].keys);
+        int n = (int)strcspn(game_pad_type[set - 1].keys, "~^");
         type_at = (type_at + (now & 2 ? 1 : now & 1 ? n - 1 : 0)) % n;
     }
-    if (want && !down_for && (kb_on || set)) {
-        button = want;
-        down[0] = down[1] = -2;
-        if (want & 16 && full) {
-            const char k = kb_keys[kb_row][kb_col];
-            if (k == 2 || k == 3) kb_shift ^= k - 1;
-            else {
-                down[0] = (signed char)kb_code(kb_row, kb_col);
-                if (kb_shift) down[1] = kb_shift & 1 ? 0 : 7 * 8 + 1;   /* both: extended mode, no game's */
-                kb_shift = 0;
-            }
-        } else if (want & 16) {
-            for (int r = 0; r < 4; r++) for (int c = 0; c < 10; c++)
-                if (kb_keys[r][c] == game_pad_type[set - 1].keys[type_at]) down[0] = (signed char)kb_code(r, c);
-        } else if (want & 64) down[0] = 6 * 8;                         /* ENTER */
-        else if (want & 32) { down[0] = 0; down[1] = 4 * 8; }         /* CAPS SHIFT + 0 */
-        else if (want & 128) down[0] = 7 * 8;                          /* SPACE */
-        else down[0] = game_pad_type[set - 1].leave;
-        want = 0;
-        if (down[0] >= 0) { down_for = 1; press_two(down); }
+    if (hit & 0xF0 && ahead < 16 && kb_key(hit & 0xF0, full, next[ahead].key)) next[ahead++].button = hit & 0xF0;
+    if (ahead && !down_for && !gap && (kb_on || set) && !busy) {
+        memcpy(down, next[0].key, sizeof down);
+        button = next[0].button;
+        memmove(next, next + 1, --ahead * sizeof *next);
+        kept = !ahead;
+        down_for = 1;
+        press_two(down);
     }
     g->wButtons &= XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
     g->sThumbLX = g->sThumbLY = 0;

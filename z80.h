@@ -27,6 +27,8 @@ typedef struct { const char *keys; signed char leave, stick[3]; } PadType;
 extern const PadType game_pad_type[];        /* [[pad.type]]: the keys to choose from when the game waits for a number or a name; the one that leaves (-2 none);
                                                 with no keys, those of the stick's left and right and of A then ("press any key") */
 extern int pad_asked;                        /* ... its number, set by its "at" instructions since the last frame */
+int kb_typing(void);                         /* the keyboard on the screen, or a row of keys, is up */
+int kb_delete(void);                         /* ... delete = { do, goto }: CAPS SHIFT + 0 has just been pressed */
 int game_pad_typing(void);                   /* which of them it waits for now, from 1; 0 none */
 extern const int game_pad_fourway;           /* [pad] fourway: one stick axis at a time (games that check up/down first) */
 extern const uint8_t mem_init[65536], codemap[65536];

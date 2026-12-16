@@ -723,7 +723,7 @@ def pad_config(pad):
     codes = [[-1, -2] for _ in range(6)] + [[-2, -2] for _ in PAD_BUTTONS[6:]]   # A B X Y LB RB fire; the others do nothing
     dirs = [-2] * 5
     for button, name in pad.items():
-        if button in ('joystick', 'fourway', 'help', 'type') or isinstance(name, dict):   # help: F1's extra lines (pad_help); [pad.lt], type: pad_more
+        if button in ('joystick', 'fourway', 'help', 'type', 'flag_at') or isinstance(name, dict):   # help: F1's extra lines (pad_help); [pad.lt], type: pad_more
             continue
         if keys_joystick and button in JOY_DIRS:
             dirs[JOY_DIRS.index(button)] = key(name)
@@ -740,7 +740,8 @@ def pad_more(pad):
     """[pad.lt] (with the left trigger held, button = "key" or "key key", both at once; help: the lines shown while it
     is held) and [[pad.type]] (when: a C expression, true while the game waits for a key of a number or a name, or at: the
     instructions it goes round waiting for it, or both; keys: the
-    ones to choose from, "*" the whole keyboard (top: above the picture when there is no border, for a game that writes at the bottom); leave: the key that gives up, if any; or stick: the three keys that the
+    ones to choose from, "*" the whole keyboard (top: above the picture when there is no border, for a game that writes at the bottom); leave: the key that gives up, if any; delete: false when the game
+    has none, or { do = "C statements", goto = address } at the at instructions, for one that has none and gets it here; or stick: the three keys that the
     stick's left and right and A press then, as at "press any key") -> the C lines of spectrum.c's pad_lt and pad_type."""
     lt, codes = pad.get('lt', {}), [[-2, -2] for _ in PAD_LT]
     if isinstance(lt, str):   # an ordinary button
@@ -766,7 +767,7 @@ def pad_more(pad):
     return [f'const signed char game_pad_lt[{len(PAD_LT)}][2] = {{{", ".join(f"{{{a}, {b}}}" for a, b in codes)}}};   /* {" ".join(PAD_LT)} */',
             f'const char *const game_pad_lt_help[] = {c_strings(lines)};',
             'const PadType game_pad_type[] = {' + ', '.join(
-                [f'{{"{t.get("keys", "")}{"^" if t.get("top") else ""}", {spectrum_key(t["leave"], "[[pad.type]] leave") if "leave" in t else -2}, {{'
+                [f'{{"{t.get("keys", "")}{"^" if t.get("top") else ""}{"~" if t.get("delete") is False else ""}", {spectrum_key(t["leave"], "[[pad.type]] leave") if "leave" in t else -2}, {{'
                  + ', '.join(str(spectrum_key(k, '[[pad.type]] stick')) for k in t.get('stick', 'ENTER ENTER ENTER').split()) + '}}' for t in types]
                 + ['{NULL, -2, {0, 0, 0}}']) + '};',
             'int game_pad_typing(void) { return ' + ''.join(
@@ -1884,10 +1885,18 @@ def translate(cfg_file, out_dir, tape=None):
         held = ' || '.join(f'key_down({spectrum_key(n, "[skip]")})' for n in v['keys'].split())
         a, code = int(k, 0), f'if ({held}) {{ pc = {v["to"]}; CHK(pc); goto dispatch; }}'
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [pad] flag_at: the RES 5,(HL) right after the BIT 5,(HL) that asks the ROM's FLAGS for a new key: one the interrupt
+    # puts there between the two is lost (one in seven in a tight loop, on the Spectrum too); not while the keyboard on the
+    # screen is up
+    for a in cfg.get('pad', {}).get('flag_at', []):
+        code = 'if (kb_typing() && mem[0x5C3B] & 0x20) rF &= (uint8_t)~0x40;'
+        hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [[pad.type]] at: the game is waiting for a key (spectrum.c pad_type forgets it at each frame)
     for i, t in enumerate(cfg.get('pad', {}).get('type', [])):
+        own = t.get('delete')
+        code = f'pad_asked = {i + 1};' + (f' if (kb_delete()) {{ {own["do"]} pc = {own["goto"]}; CHK(pc); goto dispatch; }}' if isinstance(own, dict) else '')
         for a in t.get('at', []):
-            hooks[a] = f'{hooks[a]} pad_asked = {i + 1};' if a in hooks else f'pad_asked = {i + 1};'
+            hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [rumble]: instruction -> [kind, C condition]: the controller shakes there (spectrum.c rumble(), the menu's
     # Rumble); death: a life lost (strong, half a second), hit: a blow (short), blast: an explosion, a take-off
     kinds = {'death': 1, 'hit': 2, 'blast': 3}

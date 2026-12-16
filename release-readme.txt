@@ -216,7 +216,8 @@ In the games
   the middle. Not in the games whose player is always in the middle of the screen
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
   Skool Daze; the water of Cyclone and Tornado Low Level moves with its waves), on and off with
-  F4 or in the menu
+  F4 or in the menu. Elite: a planet of its own for every system, its sun, and the stars turning
+  with the ship; ships and stations hide what is behind them
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
   menu's Shader), F5 reload
   shaders, F3 colour clash fix (starts off; the games that have one), F4 background,
@@ -230,9 +231,10 @@ In the games
 - Controller: right stick left/right = shader, right stick click = colour clash fix
 - The Spectrum's keyboard on the screen, for who plays with the controller only: BACK opens and
   closes it, in every game, and it opens by itself where a game asks for a word (names in the high
-  scores, the blackboards, mission codes). Stick or D-pad to choose, A to press, X ENTER, B delete,
-  Y space; CAPS and SYM stay for the next key. The game goes on meanwhile. It is in the border, or
-  see-through over the game when the border is off (F6). Where a game asks for a
+  scores, the blackboards, mission codes, the cast's names in Skool Daze and Back to Skool). Stick or
+  D-pad to choose, A to press, X ENTER, B delete (not in Firelord nor on a blackboard, where the game has
+  no delete), Y space; CAPS and SYM stay for the next key. The game goes on meanwhile. It is in the
+  border, or see-through over the game when the border is off (F6). Where a game asks for a
   number or a letter, only those to choose from come up, at the top
 - In Elite, Back to Skool and Ant Attack the left trigger, held, gives the buttons the game's other
   commands, listed on the screen
@@ -305,13 +307,15 @@ J joystick: Kempston; K keys, R redefine), then L Learner Berk or S Super Berk. 
 X right, Q up, A down, C pick up or drop, T tip, H hold (pause). Controller: stick walks,
 A or right trigger picks up or drops, B tips, LT holds, START = C, X = L, Y = S. F3: no solid blocks of
 colour where Berk or Drutt walks over the trap door. F7: the title tune on a synth.
-Skool Daze: any key leaves the demo, then N (Y to give the cast your own names). Q up,
+Skool Daze: any key leaves the demo, then N (Y to give the cast your own names: C changes the one shown,
+ENTER goes to the next). Q up,
 A down, O left, P right; S sit, H hit, J jump, F fire the catapult, W write on a blackboard.
 Controller (the game's own Kempston code, switched on): stick walks, A or right trigger
 fires, B hits, X jumps, Y sits, LB writes (on the keyboard on the screen), START = N. F7: the
 tune on a synth.
 Back to Skool: during the countdown any key, then N keyboard, C cursor, K Kempston or I
-Interface 2. Q up, A down, O left, P right (Caps Shift: fast); S sit, H hit, J jump, F fire
+Interface 2, then the cast (C changes the name shown, ENTER goes to the next). Q up, A down, O left,
+P right (Caps Shift: fast); S sit, H hit, J jump, F fire
 the catapult, W write, K kiss, M mount the bike, C catch a mouse or the frog, R release mice,
 D drop a stinkbomb, G fire the water pistol, T throw it away. Controller (choose K): stick
 walks, A or right trigger fires, B hits, X jumps, Y sits, LB writes, RB mounts the bike,
