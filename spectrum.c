@@ -936,6 +936,283 @@ void bg_move(double turn, double dx, double dy) {   /* the game's own motion, on
     if (bg_turn > 6.2831853f) bg_turn -= 6.2831853f; else if (bg_turn < 0) bg_turn += 6.2831853f;
 }
 static VideoBackground bg_view;   /* for video.c; img NULL: none */
+
+/* ---- [[backgrounds.disc]]: planets and suns behind the game's own circles (Elite; the user, 2026-12-16: a picture for
+ * each planet). Made here, not drawn by hand: kind (PLANETS below; 32 and over a star) and seed give always the same one.
+ * A picture is made while the game runs: 64 pixels at once, then 256 and 1024, a few rows a frame. Light from above on
+ * the left: the picture turns with the sky */
+#define DISC_SIZE 1024      /* the largest picture, pixels; its halves down to 32 follow */
+#define DISC_LEVELS 6
+#define DISCS 2             /* at once: a planet and its sun */
+#define DISC_PLANET 0.94f   /* the circle's part of the picture: round it the air of a planet, the glow of a star */
+#define DISC_STAR 0.5f
+#define DISC_LIGHT 100.0f   /* a planet's lighter parts come just over this, of 255 (the letters: 215) */
+#define DISC_LIGHTS 16      /* kind: + 16, cities on the night side (none on gas) */
+typedef struct {
+    uint8_t ramp[5][3];     /* colours from the lowest ground to the highest, at at[] (256ths) */
+    uint8_t at[5];
+    float freq, warp;       /* size of the lands; how far they are twisted */
+    uint8_t cloud[3], air[3];
+    float clouds, bands, caps, glow;   /* clouds 0-1; bands of a gas giant; ice at the poles; light of its own in the low parts */
+} PlanetKind;
+static const PlanetKind planets[] = {
+    /* ocean   */ { { {6,20,62}, {16,66,128}, {186,170,112}, {54,108,44}, {150,134,104} }, { 0, 126, 134, 146, 205 }, 1.5f, .7f, {250,250,252}, {96,150,235}, .62f, 0, .80f, 0 },
+    /* jungle  */ { { {8,38,52}, {20,86,92}, {60,112,40}, {26,82,28}, {118,128,58} }, { 0, 92, 104, 150, 215 }, 1.9f, .9f, {236,246,236}, {110,190,150}, .50f, 0, .95f, 0 },
+    /* desert  */ { { {92,44,24}, {158,84,42}, {206,138,76}, {226,178,118}, {246,222,180} }, { 0, 88, 130, 170, 225 }, 1.7f, 1.2f, {238,208,168}, {220,150,100}, .16f, 0, .90f, 0 },
+    /* rock    */ { { {46,44,46}, {84,80,80}, {118,112,108}, {150,144,138}, {196,190,182} }, { 0, 90, 130, 170, 225 }, 2.6f, .5f, {200,200,200}, {120,120,130}, 0, 0, 2, 0 },
+    /* gas     */ { { {112,62,42}, {186,124,80}, {232,206,166}, {164,98,64}, {246,230,202} }, { 20, 92, 128, 166, 235 }, 1.0f, 1.0f, {255,255,255}, {200,160,120}, 0, 5.0f, 2, 0 },
+    /* gas, blue */ { { {22,48,104}, {46,100,160}, {140,190,214}, {60,124,176}, {222,238,244} }, { 20, 92, 130, 168, 235 }, 1.0f, .9f, {255,255,255}, {120,180,230}, 0, 4.0f, 2, 0 },
+    /* ice     */ { { {58,98,140}, {112,158,196}, {176,206,226}, {220,234,244}, {255,255,255} }, { 0, 84, 124, 164, 220 }, 2.1f, 1.3f, {255,255,255}, {170,210,245}, .35f, 0, .72f, 0 },
+    /* lava    */ { { {255,196,72}, {232,84,20}, {64,28,24}, {44,36,36}, {92,80,76} }, { 60, 88, 104, 140, 220 }, 2.2f, 1.1f, {70,60,58}, {230,90,40}, .22f, 0, 2, 1 },
+    /* toxic   */ { { {92,84,24}, {150,138,44}, {196,180,78}, {172,166,96}, {226,220,150} }, { 10, 84, 128, 168, 230 }, 1.2f, 1.6f, {232,226,160}, {210,210,110}, .75f, 1.6f, 2, 0 },
+    /* worked  */ { { {20,34,52}, {44,70,92}, {128,112,86}, {104,96,82}, {162,150,134} }, { 0, 110, 120, 152, 215 }, 1.8f, .7f, {214,206,196}, {170,160,150}, .55f, 0, .92f, 0 },
+};
+#define PLANETS ((int)(sizeof planets / sizeof planets[0]))
+static float hash3(int x, int y, int z, uint32_t seed) {
+    uint32_t h = (uint32_t)x * 73856093u ^ (uint32_t)y * 19349663u ^ (uint32_t)z * 83492791u ^ seed;
+    h = (h ^ h >> 13) * 1274126177u;
+    return (float)((h ^ h >> 16) & 0xFFFF) * (1 / 65535.0f);
+}
+/* points go as arrays, f((float[3]){...}): TinyCC 0.9.27 loses a sum given to a function before another float */
+static float noise3(const float *p, uint32_t seed) {   /* value noise, 0-1 */
+    float x = p[0], y = p[1], z = p[2];
+    int ix = (int)(x + 1024) - 1024, iy = (int)(y + 1024) - 1024, iz = (int)(z + 1024) - 1024;
+    float fx = x - ix, fy = y - iy, fz = z - iz, v[2];
+    fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy); fz = fz * fz * (3 - 2 * fz);
+    for (int k = 0; k < 2; k++) {
+        float a = hash3(ix, iy, iz + k, seed), b = hash3(ix + 1, iy, iz + k, seed), c = hash3(ix, iy + 1, iz + k, seed), d = hash3(ix + 1, iy + 1, iz + k, seed);
+        a += (b - a) * fx; c += (d - c) * fx;
+        v[k] = a + (c - a) * fy;
+    }
+    return v[0] + (v[1] - v[0]) * fz;
+}
+static float fbm(const float *p, uint32_t seed, int octaves) {
+    float s = 0, a = 1, t = 0, q[3] = { p[0], p[1], p[2] };
+    for (int i = 0; i < octaves; i++) {
+        s += noise3(q, seed + (uint32_t)i * 7919u) * a;
+        t += a;
+        a *= 0.52f;
+        q[0] = q[0] * 2 + 3.7f; q[1] = q[1] * 2 + 1.3f; q[2] = q[2] * 2 + 5.1f;
+    }
+    return s / t;
+}
+static float seed_part(uint32_t seed, int n) { return hash3(n, 17, 5, seed * 2654435761u); }   /* the planet's own numbers, 0-1 */
+static float clamp1(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+static uint32_t disc_pixel(int kind, uint32_t seed, float x, float y, int detail) {   /* x, y: -1 to 1 over the picture; premultiplied */
+    float c[3], al, r2;
+    if (kind >= 32) {   /* a star: white in the middle, its colour round it, then a glow that fades */
+        static const uint8_t tint[6][3] = { {255,206,92}, {255,222,140}, {255,168,72}, {255,190,84}, {255,112,64}, {160,196,255} };
+        const uint8_t *t = tint[(int)(seed_part(seed, 1) * 5.99f)];
+        float d = (float)sqrt(x * x + y * y) / DISC_STAR, e = clamp1((1 - d) * 24 + .5f), g = clamp1((2 - d) * 1.0f), n;
+        g = d < 1 ? 1 : g * g * g * .38f;
+        n = detail > 3 && d < 1 ? fbm((float[3]){ x * 9.0f + 40.0f, y * 9.0f + 40.0f, 3.0f }, seed, 4) : .5f;
+        for (int i = 0; i < 3; i++) {
+            float in = 255 - (255 - t[i]) * clamp1(d * d * 1.15f - .25f + (n - .5f) * .5f);
+            c[i] = in * e + t[i] * g * (1 - e);
+        }
+        al = e + g * (1 - e);
+    } else {
+        const PlanetKind *k = &planets[(kind & 15) % PLANETS];
+        float z, px, py, pz, h, li, rim, tilt = (seed_part(seed, 1) - .5f) * 1.6f, spin = seed_part(seed, 2) * 60, f = k->freq * (.8f + .5f * seed_part(seed, 3));
+        float ct = (float)cos(tilt), st = (float)sin(tilt), cloud = 0, night, up;
+        x /= DISC_PLANET; y /= DISC_PLANET;
+        r2 = x * x + y * y;
+        if (r2 >= 1) {   /* the air round it, thin */
+            float d = ((float)sqrt(r2) - 1) / (1 / DISC_PLANET - 1), l = clamp1((-.62f * x - .5f * y) * .8f + .35f);
+            al = d < 1 ? (1 - d) * (1 - d) * .55f * l : 0;
+            for (int i = 0; i < 3; i++) c[i] = k->air[i] * al;
+        } else {
+            z = (float)sqrt(1 - r2);
+            px = ct * x - st * y; py = st * x + ct * y; pz = z;   /* its axis leans */
+            up = py < 0 ? -py : py;
+            if (k->bands > 0) {
+                float w = fbm((float[3]){ px * 2.2f + spin, py * 3.0f, pz * 2.2f }, seed, detail);
+                h = fbm((float[3]){ px * .35f + spin, py * k->bands * (.8f + .6f * seed_part(seed, 4)) + w * k->warp, pz * .35f }, seed + 1, 3);
+                h = h * .86f + w * .14f;
+                h = (h - .5f) * 2.1f + .5f;
+            } else {
+                float wx = fbm((float[3]){ px * 1.3f + 9.0f, py * 1.3f, pz * 1.3f + spin }, seed + 2, 2) - .5f, wy = fbm((float[3]){ px * 1.3f, py * 1.3f + 23.0f, pz * 1.3f + spin }, seed + 3, 2) - .5f;
+                h = fbm((float[3]){ px * f + wx * k->warp + spin, py * f + wy * k->warp, pz * f + wx * k->warp }, seed, detail + 1);
+                h = (h - .5f) * 2.0f + .5f + (seed_part(seed, 5) - .5f) * .12f;
+            }
+            h = clamp1(h) * 255;
+            {
+                int i = 0;
+                float u;
+                while (i < 3 && h > k->at[i + 1]) i++;
+                u = clamp1((h - k->at[i]) / (k->at[i + 1] - k->at[i]));
+                for (int j = 0; j < 3; j++) c[j] = k->ramp[i][j] + (k->ramp[i + 1][j] - k->ramp[i][j]) * u;
+            }
+            if (k->caps < 1) {   /* ice at the poles, a ragged edge */
+                float e = clamp1((up - k->caps - (1 - k->caps) * .5f * seed_part(seed, 6) + (noise3((float[3]){ px * 7.0f + 30.0f, py * 7.0f, pz * 7.0f }, seed + 8) - .5f) * .22f) * 12);
+                for (int j = 0; j < 3; j++) c[j] += (244 - c[j]) * e;
+            }
+            for (int j = 0; j < 3; j++) c[j] *= .86f + .28f * seed_part(seed, 10 + j);   /* a tint of its own */
+            if (k->clouds > 0) {
+                cloud = fbm((float[3]){ px * 2.3f + spin + 50.0f, py * 3.4f, pz * 2.3f }, seed + 5, detail);
+                cloud = clamp1((cloud - .60f + k->clouds * .22f) * 5) * .9f;
+                for (int j = 0; j < 3; j++) c[j] += (k->cloud[j] - c[j]) * cloud;
+            }
+            li = -.55f * x - .45f * y + .70f * z;
+            night = clamp1(.12f - li * 1.6f);
+            li = clamp1(li);
+            rim = 1 - z; rim = rim * rim * rim * (.25f + .75f * li);
+            for (int j = 0; j < 3; j++) {
+                float own = k->glow > 0 && h < k->at[2] ? c[j] * .75f * (1 - cloud) : 0;
+                c[j] = c[j] * (.035f + 1.08f * li) + k->air[j] * rim * .75f;
+                if (c[j] < own) c[j] = own;
+            }
+            if ((kind & DISC_LIGHTS) && k->bands <= 0 && night > 0 && h > k->at[1]) {   /* cities, where there is land */
+                float q = noise3((float[3]){ px * 26.0f + 70.0f, py * 26.0f, pz * 26.0f }, seed + 6) * noise3((float[3]){ px * 8.0f + 70.0f, py * 8.0f, pz * 8.0f }, seed + 7);
+                q = clamp1((q - .46f) * 7) * night * (1 - cloud);
+                c[0] += 255 * q; c[1] += 190 * q; c[2] += 96 * q;
+            }
+            al = 1;
+            {   /* never as light as the game's white: its letters and the sight stay clear over the clouds */
+                float m = c[0] > c[1] ? c[0] : c[1];
+                if (c[2] > m) m = c[2];
+                if (m > DISC_LIGHT) { m = (DISC_LIGHT + (m - DISC_LIGHT) * .25f) / m; for (int j = 0; j < 3; j++) c[j] *= m; }
+            }
+        }
+    }
+    {
+        uint32_t v = (uint32_t)(clamp1(al) * 255 + .5f) << 24;
+        for (int i = 0; i < 3; i++) v |= (uint32_t)(c[i] < 0 ? 0 : c[i] > 255 ? 255 : c[i]) << (16 - 8 * i);
+        return v;
+    }
+}
+typedef struct {
+    int kind, size, row, top;   /* size: the stage being made (0: none), from row; top: the largest level ready */
+    uint32_t seed;
+    unsigned stamp;             /* changes with the pictures, for video.c */
+    uint32_t *level[DISC_LEVELS];
+} DiscPicture;
+typedef struct { int x, y, r, n; } Disc;   /* centre and radius in screen pixels; n: its picture */
+static DiscPicture disc_pic[DISCS];
+static Disc disc_next[DISCS], disc_now[DISCS];   /* as the game draws it, and as it shows it */
+static int disc_next_n, disc_now_n;
+static void disc_rows(DiscPicture *d, int rows) {   /* the next rows of the stage; the last one makes the smaller levels */
+    int k = 0, n = d->size, detail = n > 256 ? 6 : n > 64 ? 5 : 3;
+    while (DISC_SIZE >> k != n) k++;
+    for (; rows > 0 && d->row < n; rows--, d->row++)
+        for (int x = 0; x < n; x++) {
+            float fx = (x + .5f) / n * 2 - 1, fy = (d->row + .5f) / n * 2 - 1;
+            d->level[k][d->row * n + x] = disc_pixel(d->kind, d->seed, fx, fy, detail);
+        }
+    if (d->row < n) return;
+    d->top = k;
+    for (; ++k < DISC_LEVELS; n /= 2)   /* each the one above, halved */
+        for (int i = 0; i < n / 2 * (n / 2); i++) {
+            const uint32_t *q = d->level[k - 1] + i / (n / 2) * 2 * n + i % (n / 2) * 2;
+            uint32_t v = 0;
+            for (int s = 0; s < 32; s += 8)
+                v |= ((q[0] >> s & 255) + (q[1] >> s & 255) + (q[n] >> s & 255) + (q[n + 1] >> s & 255) + 2) / 4 << s;
+            d->level[k][i] = v;
+        }
+    d->stamp++;
+    d->size = d->size < DISC_SIZE ? d->size * 4 : 0;
+    d->row = 0;
+}
+void bg_disc(int n, int x, int y, int r, int kind, uint32_t seed) {   /* [[backgrounds.disc]] at: the game draws its circle */
+    DiscPicture *d = &disc_pic[n];
+    int i = disc_next_n;
+    if (!bg_on) return;
+    if (!d->level[0]) {
+        size_t all = 0, at = 0;
+        for (int k = 0; k < DISC_LEVELS; k++) all += (size_t)(DISC_SIZE >> k) * (DISC_SIZE >> k);
+        if (!(d->level[0] = malloc(all * 4))) return;
+        for (int k = 1; k < DISC_LEVELS; k++) d->level[k] = d->level[0] + (at += (size_t)(DISC_SIZE >> (k - 1)) * (DISC_SIZE >> (k - 1)));
+    }
+    if (!d->stamp || d->kind != kind || d->seed != seed) {
+        d->kind = kind;
+        d->seed = seed;
+        d->size = 64;
+        d->row = 0;
+        disc_rows(d, 64);
+    }
+    if (r <= 0 || i >= DISCS) return;   /* 0: only its picture, ready for when it is seen */
+    for (; i > 0 && disc_next[i - 1].r > r; i--) disc_next[i] = disc_next[i - 1];   /* the far one (small) first */
+    disc_next[i] = (Disc){ x, y, r, n };
+    disc_next_n++;
+}
+static float disc_scale(const Disc *d) {   /* a screen pixel in its picture, the whole picture 1 */
+    return (disc_pic[d->n].kind >= 32 ? DISC_STAR : DISC_PLANET) * .5f / (d->r + .5f);
+}
+static int disc_level(const Disc *d, float px) {   /* the level for px pixels of the screen a Spectrum pixel */
+    int k = DISC_LEVELS - 1, top = disc_pic[d->n].top;
+    float want = px / disc_scale(d);
+    while (k > top && (DISC_SIZE >> k) < want) k--;
+    return k;
+}
+
+/* ---- [backgrounds.solid]: shapes the game draws with lines (Elite's ships), solid before the discs and the sky: in a
+ * shape's rows, from its first line to its last; what the game had drawn there by behind_at (the planet's circle, the
+ * dust) goes, what it drew after (the letters) stays ---- */
+typedef struct {
+    uint8_t in[192][32], line[192][32];           /* inside a shape; near its lines */
+    uint8_t behind[192][32], under[192][32];      /* the picture at behind_at; as the first shape began */
+    uint8_t fill[192][32];      /* a disc the game fills (the sun): the disc's picture instead, what is drawn on it black */
+    uint8_t xored[192];         /* the row's lines drawn with XOR */
+} Solid;
+static Solid solid_next, solid_now;
+static short solid_x0[192], solid_x1[192];   /* the shape being drawn: each row's first pixel and the one past its last */
+static int solid_open, solid_any;
+static void rows_of(uint8_t to[192][32], int buffer) {   /* the game's picture, laid out as the screen, row by row */
+    for (int y = 0; y < 192; y++)
+        memcpy(to[y], mem + (uint16_t)(buffer + ((y & 0xC0) << 5 | (y & 7) << 8 | (y & 0x38) << 2)), 32);
+}
+void bg_filled(int buffer) { rows_of(solid_next.fill, buffer); }   /* [[backgrounds.disc]] filled_at: just filled */
+void bg_behind(int buffer) { rows_of(solid_next.behind, buffer); }
+static void solid_close(void) {   /* the shape is whole: into solid_next */
+    for (int y = 0; y < 192; y++) {
+        for (int x = solid_x0[y] < 0 ? 0 : solid_x0[y]; x < solid_x1[y] && x < 256; x++) solid_next.in[y][x >> 3] |= 0x80 >> (x & 7);
+        solid_x0[y] = 32767;
+        solid_x1[y] = 0;
+    }
+}
+void bg_solid_begin(int buffer, int xored) {   /* a shape begins; buffer: the picture the game is drawing */
+    if (!solid_open) {
+        rows_of(solid_next.under, buffer);
+        memset(solid_next.xored, xored, sizeof solid_next.xored);
+    }
+    solid_open = 1;
+    solid_close();
+}
+void bg_solid_line(int x0, int y0, int x1, int y1) {
+    int dx = x1 - x0, dy = y1 - y0, n = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+    for (int i = 0; i <= n; i++) {
+        int x = n ? x0 + (dx * i * 2 + (dx < 0 ? -n : n)) / (2 * n) : x0, y = n ? y0 + (dy * i * 2 + (dy < 0 ? -n : n)) / (2 * n) : y0;
+        if (y < 0 || y > 191) continue;
+        if (x < solid_x0[y]) solid_x0[y] = (short)x;
+        if (x >= solid_x1[y]) solid_x1[y] = (short)(x + 1);
+        for (int k = 0; k < 9; k++) {
+            int nx = x + k % 3 - 1, ny = y + k / 3 - 1;
+            if (nx >= 0 && nx < 256 && ny >= 0 && ny < 192) solid_next.line[ny][nx >> 3] |= 0x80 >> (nx & 7);
+        }
+    }
+}
+void bg_row_shown(int addr) {   /* the game copies this row of its picture to the screen: its shapes are seen from now on */
+    int y = (addr >> 5 & 0xC0) | (addr >> 2 & 0x38) | (addr >> 8 & 7);
+    if (solid_open) { solid_close(); solid_open = 0; }
+    if (y > 191) return;
+    memcpy(solid_now.in[y], solid_next.in[y], 32);
+    memcpy(solid_now.line[y], solid_next.line[y], 32);
+    memcpy(solid_now.under[y], solid_next.under[y], 32);
+    memcpy(solid_now.behind[y], solid_next.behind[y], 32);
+    memcpy(solid_now.fill[y], solid_next.fill[y], 32);
+    solid_now.xored[y] = solid_next.xored[y];
+    memset(solid_next.behind[y], 0, 32);
+    memset(solid_next.fill[y], 0, 32);
+    memset(solid_next.in[y], 0, 32);
+    memset(solid_next.line[y], 0, 32);
+    solid_any = 1;
+}
+void bg_shown(void) {   /* [backgrounds] show_at: the picture just drawn goes to the screen, its discs with it */
+    memcpy(disc_now, disc_next, sizeof disc_now);
+    disc_now_n = disc_next_n;
+    disc_next_n = 0;
+}
+
 /* A QOI image (qoiformat.org) of len bytes at q into b->img (0xAARRGGBB, top row first; a background's alpha is
  * always 255, the bezel's is its window): 1 if done */
 static int qoi_decode(const uint8_t *q, long len, Background *b) {
@@ -1031,7 +1308,12 @@ static void place_background(void) {   /* after drawing the frame */
     const Background *b;
     VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
     float dx, rc = (float)cos(bg_turn), rs = (float)sin(bg_turn);
+    float pixel = hires ? 4.0f : 1.0f;   /* the discs' pictures: for about four pixels of the window a Spectrum pixel */
     bg_view.img = NULL;
+    DiscPicture *work = NULL;
+    for (int i = 0; i < DISCS && bg_on; i++)   /* the next rows of one picture, a millisecond or two: the coarser first */
+        if (disc_pic[i].size && (!work || disc_pic[i].size < work->size)) work = &disc_pic[i];
+    if (work) disc_rows(work, work->size > 256 ? 4 : 16);
     if (cur < 0 || cur >= MAXBG || !bgs[cur].img) {
         bg_last = -1;
         for (int i = 0; i < SW * SH; i++) pix[i] |= 0xFF000000;   /* paper marks off */
@@ -1133,7 +1415,21 @@ static void place_background(void) {   /* after drawing the frame */
         for (int x = cx0; x < cx1; x++) {
             uint32_t *p = &pix[y * SW + x];
             int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192;
-            int show = cells ? !in_border && x >= qx0 && x < qx1 && y >= qy0 && y < qy1
+            int fill = 0;
+            if (solid_any && !in_border) {
+                int sx = x - BORDER, sy = y - BORDER, at = sx >> 3, bit = 0x80 >> (sx & 7), ink = (*p >> 24) != 0xFE;
+                int under = solid_now.under[sy][at] & bit;
+                uint8_t a = mem[0x5800 + (sy >> 3) * 32 + at];
+                if (solid_now.in[sy][at] & bit) {   /* inside a solid shape: its lines, the letters and its paper */
+                    if (under) ink = solid_now.xored[sy] ? !ink : ink && (solid_now.line[sy][at] & bit);
+                    if (under != (solid_now.behind[sy][at] & bit)) ink = 1;
+                    *p = 0xFF000000 | palette[ink ? (a & 7) | (a >> 3 & 8) : a >> 3 & 15];
+                    continue;
+                }
+                fill = solid_now.fill[sy][at] & bit;
+                if (fill && !ink) continue;   /* a letter or a line on it: the paper stays */
+            }
+            int show = fill ? 1 : cells ? !in_border && x >= qx0 && x < qx1 && y >= qy0 && y < qy1
                                    && plain[(y - BORDER) >> 3][(x - BORDER) >> 3]
                              : bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
             int hole = show && !in_border ? game_bg_hole(x - BORDER, y - BORDER, &hx, &hy) : 0;
@@ -1161,6 +1457,17 @@ static void place_background(void) {   /* after drawing the frame */
                     }
                 } else plain_x = x, plain_y = y;
                 *p = hires ? 0 : b->small[(v < 0 ? 0 : v < sh ? v : sh - 1) * sw + u];   /* 0: video.c draws it behind */
+                for (int i = 0; i < disc_now_n && !hires; i++) {
+                    const Disc *d = &disc_now[i];
+                    int k = disc_level(d, 1), n = DISC_SIZE >> k, du, dv;
+                    float rx = (float)(x - BORDER - d->x), ry = (float)(y - BORDER - d->y), s = disc_scale(d);
+                    du = (int)floor((.5f + (rc * rx - rs * ry) * s) * n);
+                    dv = (int)floor((.5f + (rs * rx + rc * ry) * s) * n);
+                    if (du >= 0 && du < n && dv >= 0 && dv < n) {   /* over what is there (premultiplied) */
+                        uint32_t c = disc_pic[d->n].level[k][dv * n + du], a = 255 - (c >> 24), o = *p;
+                        *p = 0xFF000000 | (c & 0xFFFFFF) + (((o >> 16 & 255) * a / 255) << 16 | ((o >> 8 & 255) * a / 255) << 8 | (o & 255) * a / 255);
+                    }
+                }
             }
         }
     for (int i = 0; i < SW * SH; i++)
@@ -1179,6 +1486,22 @@ static void place_background(void) {   /* after drawing the frame */
                 bg_view.uv[2 * k + 1] = (bg_cy + rs * rx + rc * ry) / sh;
             }
         }
+        for (int i = 0; i < disc_now_n; i++) {   /* each disc's picture over the same window, turned as the sky is */
+            const Disc *d = &disc_now[i];
+            const int px[4] = { cx0, cx1, cx0, cx1 }, py[4] = { cy1, cy1, cy0, cy0 };
+            VideoDisc *o = &bg_view.disc[i];
+            float s = disc_scale(d);
+            int k = disc_level(d, pixel);
+            o->img = disc_pic[d->n].level[k];
+            o->size = DISC_SIZE >> k;
+            o->stamp = disc_pic[d->n].stamp * DISCS + d->n;
+            for (int c = 0; c < 4; c++) {
+                float rx = px[c] - BORDER - d->x - .5f, ry = py[c] - BORDER - d->y - .5f;
+                o->uv[2 * c] = .5f + (rc * rx - rs * ry) * s;
+                o->uv[2 * c + 1] = .5f + (rs * rx + rc * ry) * s;
+            }
+        }
+        bg_view.discs = disc_now_n;
         bg_view.patches = npatch;
         memcpy(bg_view.patch, patch, npatch * sizeof *patch);
     }

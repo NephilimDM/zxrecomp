@@ -113,6 +113,8 @@ static GLuint tex, out_tex, out_fbo, bg_tex, bz_tex;
 static int bz_w, bz_h, bz_x0, bz_y0, bz_x1, bz_y1, bz_show;   /* the bezel: its size, its window, shown now */
 static int tex_w, tex_h, out_w, out_h, count, cur, gl_version, ra_ok;
 static const uint32_t *bg_loaded;   /* image in bg_tex */
+static GLuint disc_tex[VIDEO_DISCS];
+static VideoDisc disc_loaded[VIDEO_DISCS];   /* the picture in each */
 static VideoBackground bg;          /* bg.img NULL: none */
 static Shader *list;
 static char dir[MAX_PATH], ini[MAX_PATH], errlog[4096];
@@ -567,6 +569,17 @@ void video_background(const VideoBackground *b) {
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, bg.wrap_x ? 0x2901 /* GL_REPEAT */ : GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, bg.wrap_y ? 0x2901 : GL_CLAMP_TO_EDGE);
+    for (int i = 0; i < bg.discs; i++) {
+        const VideoDisc *d = &bg.disc[i];
+        if (!disc_tex[i]) glGenTextures(1, &disc_tex[i]);
+        if (d->img == disc_loaded[i].img && d->stamp == disc_loaded[i].stamp) continue;
+        glBindTexture(GL_TEXTURE_2D, disc_tex[i]);
+        glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, d->size, d->size, 0, GL_BGRA, GL_UNSIGNED_BYTE, d->img);
+        disc_loaded[i] = *d;
+    }
     glBindTexture(GL_TEXTURE_2D, tex);
 }
 int video_background_hires(void) { return !list[cur].slang || list[cur].failed; }   /* a failed one falls back to Pixel */
@@ -679,9 +692,14 @@ void video_present(const uint32_t *pix, unsigned frame) {
                 glViewport(x0 + px0, y0 + py0, px1 - px0, py1 - py0);
                 draw_glsl(&list[0], frame, px1 - px0, py1 - py0, bg.img_w, bg.img_h, u, v, u + p->w * du, v + dv);
             }
-            glBindTexture(GL_TEXTURE_2D, tex);
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   /* transparent pixels are 0: premultiplied */
+            glViewport(x0 + bg.x * vw / tex_w, y0 + (tex_h - bg.y - bg.h) * vh / tex_h, bw, bh);
+            for (int i = 0; i < bg.discs; i++) {   /* its own size as the window's: the Pixel shader smooths it */
+                glBindTexture(GL_TEXTURE_2D, disc_tex[i]);
+                draw_glsl_uv(&list[0], frame, bg.disc[i].size, bg.disc[i].size, bg.disc[i].size, bg.disc[i].size, bg.disc[i].uv);
+            }
+            glBindTexture(GL_TEXTURE_2D, tex);
         }
         glViewport(x0, y0, vw, vh);
         draw_glsl(s, frame, vw, vh, tex_w, tex_h, 0, 0, 1, 1);

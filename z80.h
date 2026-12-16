@@ -71,6 +71,13 @@ extern const int game_clash_keep_bg;         /* [clash] keep_bg: lit pixels with
 extern const int game_bg_glide;             /* [backgrounds] glide: 0, placed there at once (no parallax) */
 extern const int game_bg_moves;             /* [backgrounds] move_at: the picture follows the game's motion (bg_move), wrapping both ways */
 extern const int game_bg_wrap_y;            /* [backgrounds] wrap_y: y wraps round too */
+void bg_disc(int n, int x, int y, int r, int kind, uint32_t seed);   /* [[backgrounds.disc]] (spectrum.c): a planet or a sun there */
+void bg_shown(void);                        /* show_at: the discs since the last one go on the screen */
+void bg_filled(int buffer);                 /* filled_at: the game has just filled a disc (the sun) in its picture */
+void bg_behind(int buffer);                 /* behind_at: what is in its picture now goes behind the shapes */
+void bg_solid_begin(int buffer, int xored); /* [backgrounds.solid]: a shape of lines begins */
+void bg_solid_line(int x0, int y0, int x1, int y1);   /* one of its lines, screen pixels */
+void bg_row_shown(int addr);                /* a row of the game's picture goes to the screen at addr */
 void bg_move(double turn, double dx, double dy);   /* move_at: turn radians round the area's centre, slide dx, dy screen pixels */
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
 int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,

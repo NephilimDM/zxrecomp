@@ -1834,6 +1834,25 @@ def translate(cfg_file, out_dir, tape=None):
         mv = bgm.get('move', ['0', '0'])
         code = f'bg_move((double)({bgm.get("turn", "0")}), (double)({mv[0]}), (double)({mv[1]}));'
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [[backgrounds.disc]]: at these instructions the game draws a circle that is a planet or a sun: x, y, r (screen
+    # pixels, C expressions; r 0: none), kind (spectrum.c PLANETS, + 16 with cities; 32 a sun) and seed make its picture,
+    # seen from [backgrounds] show_at on (the game's own picture copied to the screen); ready_at: its picture is
+    # made ahead there; filled_at: the game has just
+    # filled it in its picture at buffer (what it draws there later with XOR shows black on it)
+    # [backgrounds.solid]: shapes of lines solid before them: what the game's picture holds at behind_at
+    # goes behind them (not the letters it draws after); begin_at a shape begins (buffer: where the game draws its
+    # picture, xored: its lines are XORed now), line_at draws one (line = [x0, y0, x1, y1]), row_at copies a row to the screen address row
+    solid = bgm.get('solid', {})
+    for at, code in [(d['at'], f'bg_disc({i}, (int)({d["x"]}), (int)({d["y"]}), (int)({d["r"]}), (int)({d["kind"]}), (uint32_t)({d["seed"]}));')
+                     for i, d in enumerate(bgm.get('disc', []))] + [
+                     (d['ready_at'], f'bg_disc({i}, 0, 0, 0, (int)({d["kind"]}), (uint32_t)({d["seed"]}));')
+                     for i, d in enumerate(bgm.get('disc', [])) if 'ready_at' in d] + [
+                     (d['filled_at'], f'bg_filled({d["buffer"]});') for d in bgm.get('disc', []) if 'filled_at' in d] + [(bgm.get('show_at', []), 'bg_shown();')] + ([
+                     (solid['behind_at'], f'bg_behind({solid["buffer"]});'),
+                     (solid['begin_at'], f'bg_solid_begin({solid["buffer"]}, (int)({solid.get("xored", 0)}));'), (solid['row_at'], f'bg_row_shown((int)({solid["row"]}));'),
+                     (solid['line_at'], 'bg_solid_line(' + ', '.join(f'(int)({e})' for e in solid['line']) + ');')] if solid else []):
+        for a in at:
+            hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     for key, code in (('on', f'bg_phase = (int)({cfg.get("backgrounds", {}).get("phase", "1")});'), ('off', 'bg_phase = 0;')):
         for a in cfg.get('backgrounds', {}).get(key, []):
             hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
