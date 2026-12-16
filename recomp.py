@@ -45,7 +45,10 @@ C_REGS = {'A': 'rA', 'F': 'rF', 'B': 'rB', 'C': 'rC', 'D': 'rD', 'E': 'rE', 'H':
 # joystick types (index = game_joystick in spectrum.c), XInput buttons, keyboard half-rows
 JOYSTICKS = ('kempston', 'sinclair1', 'sinclair2', 'cursor', 'keys')   # keys: [pad] left/right/up/down/fire
 JOY_DIRS = ('left', 'right', 'down', 'up', 'fire')   # order of game_joy_keys (spectrum.c J_ bits)
-PAD_BUTTONS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'back')
+PAD_BUTTONS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'lt', 'rs_up', 'rs_down')   # BACK: the keyboard on the screen, in every game
+PAD_NAMES = {'rs_up': 'R stick up', 'rs_down': 'down'}
+PAD_LT = PAD_BUTTONS[:7] + ('up', 'down', 'left', 'right', 'rt', 'l3', 'r3', 'rs_up', 'rs_down', 'rs_left', 'rs_right')   # [pad.lt]
+PAD_LT_COLS, PAD_LT_ROWS = 35, 8   # its help on the screen: a row's letters with no border, half the rows above and half below
 MAX_CHEAT = 16   # [[cheat]]s a game may have (spectrum.c's MAX_CHEAT)
 KEY_ROWS = ('CAPS Z X C V', 'A S D F G', 'Q W E R T', '1 2 3 4 5',
             '0 9 8 7 6', 'P O I U Y', 'ENTER L K J H', 'SPACE SYM M N B')
@@ -717,10 +720,10 @@ def pad_config(pad):
     if pad.get('joystick', 'kempston') not in JOYSTICKS:
         sys.exit(f'[pad] joystick must be one of {", ".join(JOYSTICKS)}')
     keys_joystick = pad.get('joystick') == 'keys'
-    codes = [-1] * 6 + [-2, -2]   # A B X Y LB RB fire; START and BACK do nothing
+    codes = [[-1, -2] for _ in range(6)] + [[-2, -2] for _ in PAD_BUTTONS[6:]]   # A B X Y LB RB fire; the others do nothing
     dirs = [-2] * 5
     for button, name in pad.items():
-        if button in ('joystick', 'fourway', 'help'):   # help: F1's extra lines (pad_help)
+        if button in ('joystick', 'fourway', 'help', 'type') or isinstance(name, dict):   # help: F1's extra lines (pad_help); [pad.lt], type: pad_more
             continue
         if keys_joystick and button in JOY_DIRS:
             dirs[JOY_DIRS.index(button)] = key(name)
@@ -728,9 +731,47 @@ def pad_config(pad):
         if button not in PAD_BUTTONS:
             sys.exit(f'[pad]: unknown button "{button}" (buttons: {" ".join(PAD_BUTTONS)}'
                      f'{"; with joystick = keys also " + " ".join(JOY_DIRS) if keys_joystick else ""})')
-        codes[PAD_BUTTONS.index(button)] = (-1 if name == 'fire' else -3 - JOY_DIRS.index(name) if name in JOY_DIRS[:4]
-                                            else key(name))
+        codes[PAD_BUTTONS.index(button)] = ([-1, -2] if name == 'fire' else [-3 - JOY_DIRS.index(name), -2] if name in JOY_DIRS[:4]
+                                            else [*map(key, name.split()), -2][:2])
     return JOYSTICKS.index(pad.get('joystick', 'kempston')), codes, dirs
+
+
+def pad_more(pad):
+    """[pad.lt] (with the left trigger held, button = "key" or "key key", both at once; help: the lines shown while it
+    is held) and [[pad.type]] (when: a C expression, true while the game waits for a key of a number or a name, or at: the
+    instructions it goes round waiting for it, or both; keys: the
+    ones to choose from, "*" the whole keyboard; leave: the key that gives up, if any; or stick: the three keys that the
+    stick's left and right and A press then, as at "press any key") -> the C lines of spectrum.c's pad_lt and pad_type."""
+    lt, codes = pad.get('lt', {}), [[-2, -2] for _ in PAD_LT]
+    if isinstance(lt, str):   # an ordinary button
+        lt = {}
+    for button, names in lt.items():
+        if button == 'help':
+            continue
+        if button not in PAD_LT or not 1 <= len(names.split()) <= 2:
+            sys.exit(f'[pad.lt] {button} = "{names}": one or two keys for one of {" ".join(PAD_LT)}')
+        for i, name in enumerate(names.split()):
+            codes[PAD_LT.index(button)][i] = spectrum_key(name, '[pad.lt]')
+    lines = lt.get('help', [])
+    if bool(lt) != bool(lines) or len(lines) > PAD_LT_ROWS or any(len(s) > PAD_LT_COLS for s in lines):
+        sys.exit(f'[pad.lt] help: 1 to {PAD_LT_ROWS} lines of at most {PAD_LT_COLS} letters')
+    types = pad.get('type', [])
+    for t in types:
+        if 'stick' in t:
+            if len(t['stick'].split()) != 3 or 'keys' in t:
+                sys.exit('[[pad.type]] stick = "left right A": three keys, and no keys')
+            continue
+        if t['keys'] != '*' and not (t['keys'].isascii() and t['keys'].isalnum() and t['keys'] == t['keys'].upper() and len(t['keys']) <= 16):
+            sys.exit(f'[[pad.type]] keys = "{t["keys"]}": at most 16 letters and digits, or "*" (the whole keyboard)')
+    return [f'const signed char game_pad_lt[{len(PAD_LT)}][2] = {{{", ".join(f"{{{a}, {b}}}" for a, b in codes)}}};   /* {" ".join(PAD_LT)} */',
+            f'const char *const game_pad_lt_help[] = {c_strings(lines)};',
+            'const PadType game_pad_type[] = {' + ', '.join(
+                [f'{{"{t.get("keys", "")}", {spectrum_key(t["leave"], "[[pad.type]] leave") if "leave" in t else -2}, {{'
+                 + ', '.join(str(spectrum_key(k, '[[pad.type]] stick')) for k in t.get('stick', 'ENTER ENTER ENTER').split()) + '}}' for t in types]
+                + ['{NULL, -2, {0, 0, 0}}']) + '};',
+            'int game_pad_typing(void) { return ' + ''.join(
+                f'({" && ".join(([f"pad_asked == {i + 1}"] if "at" in t else []) + ([f"({t['when']})"] if "when" in t else []))}) ? {i + 1} : '
+                for i, t in enumerate(types)) + '0; }']
 
 
 def pad_help(cfg, joystick, codes, dirs):
@@ -739,15 +780,19 @@ def pad_help(cfg, joystick, codes, dirs):
         return ['Not set up for this game: keyboard only']
     names = ('Kempston', 'Sinclair 1', 'Sinclair 2', 'Cursor')
     key = lambda c: KEY_ROWS[c >> 3].split()[c & 7]
-    fire = [PAD_BUTTONS[i].upper() for i, c in enumerate(codes) if c == -1] + ['RT']
-    keys = [f'{PAD_BUTTONS[i].upper()}: {key(c) if c >= 0 else "stick " + JOY_DIRS[-3 - c]}'
-            for i, c in enumerate(codes) if c >= 0 or c <= -3]
+    name = lambda i: PAD_NAMES.get(PAD_BUTTONS[i], PAD_BUTTONS[i].upper())
+    fire = [name(i) for i, (c, _) in enumerate(codes) if c == -1] + ['RT']
+    keys = [f'{name(i)}: {key(c) + (" + " + key(d) if d >= 0 else "") if c >= 0 else "stick " + JOY_DIRS[-3 - c]}'
+            for i, (c, d) in enumerate(codes) if c >= 0 or c <= -3]
     if JOYSTICKS[joystick] == 'keys':   # the stick presses keys
         stick = ['Stick, D-pad: ' + '  '.join(f'{d} {key(c)}' for d, c in zip(JOY_DIRS[:4], dirs) if c >= 0)]
         fire_line = [f'{" ".join(fire)}: {key(dirs[4])}'] if dirs[4] >= 0 else []
     else:
         stick, fire_line = [f'Stick, D-pad: {names[joystick]} joystick'], [f'{" ".join(fire)}: fire']
-    extra = cfg['pad'].get('help', [])   # what else the game does with the controller (Jetpac: down hovers)
+    extra = list(cfg['pad'].get('help', []))   # what else the game does with the controller (Jetpac: down hovers)
+    if isinstance(cfg['pad'].get('lt'), dict):
+        extra.append('LT held: more commands, listed on the screen')
+    extra.append('BACK: the Spectrum\'s keyboard on the screen')
     return stick + fire_line + (['  '.join(keys)] if keys else []) + extra + ['On the PC: arrows + right Ctrl']
 
 
@@ -854,8 +899,9 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const char game_title[] = "{cfg.get("title", "ZX Spectrum game")}";',
            f'const int game_wait_key = {int(cfg.get("wait_key", False))};',
            f'const int game_joystick = {joystick};   /* {JOYSTICKS[joystick]} */',
-           f'const signed char game_pad_keys[8] = {{{", ".join(map(str, pad_keys))}}};   /* {" ".join(PAD_BUTTONS)} */',
+           f'const signed char game_pad_keys[{len(PAD_BUTTONS)}][2] = {{{", ".join(f"{{{a}, {b}}}" for a, b in pad_keys)}}};   /* {" ".join(PAD_BUTTONS)} */',
            f'const signed char game_joy_keys[5] = {{{", ".join(map(str, joy_keys))}}};   /* joystick "keys": {" ".join(JOY_DIRS)} */',
+           *pad_more(cfg.get('pad', {})),
            f'const int game_pad_fourway = {int(cfg.get("pad", {}).get("fourway", False))};',
            f'const int game_clash = {int("clash" in cfg)};',
            f'const int game_clash_hide = {int(bool(cfg.get("clash", {}).get("hide")))};',
@@ -1819,6 +1865,10 @@ def translate(cfg_file, out_dir, tape=None):
         held = ' || '.join(f'key_down({spectrum_key(n, "[skip]")})' for n in v['keys'].split())
         a, code = int(k, 0), f'if ({held}) {{ pc = {v["to"]}; CHK(pc); goto dispatch; }}'
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [[pad.type]] at: the game is waiting for a key (spectrum.c pad_type forgets it at each frame)
+    for i, t in enumerate(cfg.get('pad', {}).get('type', [])):
+        for a in t.get('at', []):
+            hooks[a] = f'{hooks[a]} pad_asked = {i + 1};' if a in hooks else f'pad_asked = {i + 1};'
     # [rumble]: instruction -> [kind, C condition]: the controller shakes there (spectrum.c rumble(), the menu's
     # Rumble); death: a life lost (strong, half a second), hit: a blow (short), blast: an explosion, a take-off
     kinds = {'death': 1, 'hit': 2, 'blast': 3}
@@ -1841,7 +1891,7 @@ def translate(cfg_file, out_dir, tape=None):
     whens = {int(a, 0): v for k, v in clash.get('when', {}).items() for a in k.split(',')}
     for a in set(modes) | set(inks) | set(hooks) | set(bits) | set(cover):
         if a not in found:
-            sys.exit(f'[clash], [backgrounds], [hiscore] or [rumble]: no translated instruction at ${a:04X}')
+            sys.exit(f'[clash], [backgrounds], [hiscore], [pad.type] or [rumble]: no translated instruction at ${a:04X}')
         for _, ins in found[a]:
             # blit, scroll: where the byte comes from ([clash.src], else HL as LDIR's), each step
             src = f'clash_src = (uint16_t)({srcs.get(a, "rHL")}), ' if modes.get(a) in (5, 8, 11) else ''

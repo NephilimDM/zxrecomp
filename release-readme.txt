@@ -189,7 +189,7 @@ In the games
 - Joystick: a game controller (Xbox, PlayStation, Switch, 8BitDo and the others SDL knows; A
   is the bottom button whatever its label), or arrows + right Ctrl
 - Esc, or BACK + START on the controller: the menu (the game waits; START and BACK alone act
-  when you let go of them, so opening the menu never pauses the game). Shader, colour clash
+  when you let go of them, so opening the menu never does anything else). Shader, colour clash
   fix, background, music, stereo, rumble (the controller shakes when you lose a life, take a blow...;
   on until you turn it off), border, full screen, the bezel (when the launcher gave the game
   one: its Bezel option), keys and controller, quit. Arrows or d-pad
@@ -228,6 +228,13 @@ In the games
   "<game>.state1" to ".state4" next to the game, kept when the game is built again (a slot
   saved by an older build of the game cannot be loaded: it says so)
 - Controller: right stick left/right = shader, right stick click = colour clash fix
+- The Spectrum's keyboard on the screen, for who plays with the controller only: BACK opens and
+  closes it, in every game, and it opens by itself where a game asks for a word (names in the high
+  scores, the blackboards, mission codes). Stick or D-pad to choose, A to press, X ENTER, B delete,
+  Y space; CAPS and SYM stay for the next key. The game goes on meanwhile. Where a game asks for a
+  number or a letter, only those to choose from come up, at the top
+- In Elite, Back to Skool and Ant Attack the left trigger, held, gives the buttons the game's other
+  commands, listed on the screen
 - Run with --clash to start with the colour clash fix on, --fullscreen in full screen
 
 Jetpac: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 start; the tapes' menu starts on
@@ -237,23 +244,24 @@ decelerate. S and L (score table on tape) are not supported. Controller: stick o
 left/right turn, up or A faster, down or B slower, LB/RB turn, START = skill 1.
 Manic Miner: ENTER to play; Q E T U O left, W R Y I P right, bottom row jump, A-G pause,
 H-ENTER music on/off, Shift + Space quit. Controller: stick moves, A or right trigger
-jumps, START = ENTER, BACK = music.
+jumps, START = ENTER, LT = music.
 Jet Set Willy: ENTER to play; Q E T U O left, W R Y I P right, bottom row jump, A-G pause,
 H-ENTER music on/off, Shift + Space quit. Controller: stick moves, A or right trigger
-jumps, START = ENTER, BACK = music.
+jumps, START = ENTER, LT = music.
 Alien 8: 0 starts; the menu starts on Kempston with directional control: the stick or the
 arrows move the robot that way (up = up-right on the screen), A, right trigger or right
-Ctrl jump, B or M picks up or drops, START = start game, BACK or Space pause. 1 in the menu
+Ctrl jump, B or M picks up or drops, START = start game, LT or Space pause. 1 in the menu
 for the keyboard: Z C B M turn left, X V N Symbol Shift turn right, row A-L forward, row
 Q-P jump, 1-0 pick up or drop. F3: the robot in its own colour. F7: the tunes on a synth.
 Hungry Horace: any key starts; Q up, Z down, I left, P right. Controller: stick or D-pad.
 Horace Goes Skiing: any key starts; Q up, Z down, I left, P right (on the slope I and P
 go across); S pause, a bottom-row key goes on; G with H: new game. Controller: stick or
-D-pad, BACK = pause.
+D-pad, LT = pause.
 Ant Attack: G girl, B boy; V walk, Symbol Shift (left Ctrl) and M turn, C jump, S D F G
 throw a grenade (S short, G far), SPACE ENTER P 0 the four points of view. Controller:
 up walks, left/right turn, A or right trigger jump, X B Y grenades (short to far),
-LB RB BACK three points of view, Y = girl and START = boy at the start.
+LB RB two points of view, Y = girl and START = boy at the start; with LT held X the fourth
+throw, LB RB the other points of view.
 Knight Lore: 0 starts; the menu starts on Kempston with directional control: the stick or
 the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M picks up
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
@@ -269,47 +277,50 @@ S D F G. Controller: stick moves, A or right trigger jump, B carry, X fire, Y sw
 START = ENTER. F3: Head in white, Heels in yellow.
 Atic Atac: 4 knight, 5 wizard, 6 serf, 0 starts; the menu starts on Kempston. Keys (1 in
 the menu): Q left, W right, E down, R up, T fire; Symbol Shift picks up or drops, Space
-pauses. Controller: stick moves, A or right trigger fire, B picks up, BACK pauses.
+pauses. Controller: stick moves, A or right trigger fire, B picks up, LT pauses; on the menu LB
+knight, X wizard, Y serf.
 F3: each creature and item in its own colour.
 Lunar Jetman: 6 starts; the menu starts on Kempston. Keys (3 in the menu): X V N left,
 C B M right, row A-L fire, row Q-P thrust; Z or Symbol Shift picks up, Caps Shift or Space
 the other action, O pauses. Controller: stick moves (up thrusts), A or right trigger fire,
-B picks up, X the other action, BACK pauses. F3: Jetman, aliens and objects each in their
+B picks up, X the other action, LT pauses. F3: Jetman, aliens and objects each in their
 own colour, the rover white and cyan.
 Pssst: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 start; the menu starts on Kempston.
 Keys: Q left, W right, E down, R up, T spray; hold Caps Shift to pause. Controller: stick
-moves, A or right trigger sprays, START = 5, BACK (held) pauses. F3: Robbie, the bugs and
+moves, A or right trigger sprays, START = 5, LT (held) pauses. F3: Robbie, the bugs and
 the spray clouds each in their own colour. F7: the jingles (a flower grown) on a synth.
 Bruce Lee: A one or two players, B computer or player opponent, C the controls (Kempston,
 Protek, keyboard, Interface 2), ENTER begins; the menu starts on Kempston. Keys: Q up, A down,
 O left, P right, Z to M punch or kick; ENTER pauses, Symbol Shift sound on or off, Caps Shift +
-Space restarts. Controller: stick moves, A or right trigger punches or kicks, START = ENTER,
-BACK pauses. F3: Bruce, the Ninja and the Yamo each in their own colour, the room in its own.
+Space restarts. Controller: stick moves, A or right trigger punches or kicks, START = ENTER
+(begins, pauses). F3: Bruce, the Ninja and the Yamo each in their own colour, the room in its own.
 F7: the tunes on a synth.
 Sabre Wulf: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 6 Interface II, 0 start;
 the menu starts on Kempston. Keys: Q left, W right, E down, R up, T sabre; Space or Caps Shift
-pauses. Controller: stick moves, A or right trigger swings the sabre, START = 0, BACK pauses.
+pauses. Controller: stick moves, A or right trigger swings the sabre, START = 0, LT pauses.
 F3: Sabreman and the creatures each in their own colour. F7: the tunes on a synth.
 The Trap Door: any key leaves the title; on the controls menu C continues (it starts on
 J joystick: Kempston; K keys, R redefine), then L Learner Berk or S Super Berk. Keys: Z left,
 X right, Q up, A down, C pick up or drop, T tip, H hold (pause). Controller: stick walks,
-A or right trigger picks up or drops, B tips, BACK holds, START = C, X = L, Y = S. F3: no solid blocks of
+A or right trigger picks up or drops, B tips, LT holds, START = C, X = L, Y = S. F3: no solid blocks of
 colour where Berk or Drutt walks over the trap door. F7: the title tune on a synth.
 Skool Daze: any key leaves the demo, then N (Y to give the cast your own names). Q up,
 A down, O left, P right; S sit, H hit, J jump, F fire the catapult, W write on a blackboard.
 Controller (the game's own Kempston code, switched on): stick walks, A or right trigger
-fires, B hits, X jumps, Y sits, LB writes, START = N. F7: the tune on a synth.
+fires, B hits, X jumps, Y sits, LB writes (on the keyboard on the screen), START = N. F7: the
+tune on a synth.
 Back to Skool: during the countdown any key, then N keyboard, C cursor, K Kempston or I
 Interface 2. Q up, A down, O left, P right (Caps Shift: fast); S sit, H hit, J jump, F fire
 the catapult, W write, K kiss, M mount the bike, C catch a mouse or the frog, R release mice,
 D drop a stinkbomb, G fire the water pistol, T throw it away. Controller (choose K): stick
 walks, A or right trigger fires, B hits, X jumps, Y sits, LB writes, RB mounts the bike,
-START = K. F7: the tunes on a synth.
+START = K; with LT held A fires the water pistol, B drops a stinkbomb, X catches, Y releases the
+mice, RB throws the pistol away. F7: the tunes on a synth.
 Underwurlde: 1 keyboard, 2 Kempston joystick, 3 cursor, 4 Interface II, 0 start; the menu starts
 on Kempston. Keys: Q left, W right, R up and jump, E down, T weapon; Caps Shift, Z, X, C or V
 let go of the rope; Space, Symbol Shift, M, N or B pick up or drop a weapon; ENTER pauses.
 Controller: stick moves (up climbs and jumps), A or right trigger uses the weapon, B lets go of
-the rope, X picks up or drops, START = 0, BACK pauses. F3: Sabreman, the creatures and the weapons
+the rope, X picks up or drops, START = 0, LT pauses. F3: Sabreman, the creatures and the weapons
 each in their own colour (the furniture keeps the room's).
 The Way of the Exploding Fist: in the demo 1 one player (or Kempston fire), 2 two players,
 0 controls (keyboard, Sinclair or Kempston joystick, your own keys) and sound on or off. Player 1:
@@ -319,7 +330,7 @@ go back to the demo. Controller (player 1's keys): the stick presses W, X, A and
 two of them), A or right trigger presses 1, START = 1. F7: the tune before each bout on a synth.
 Cookie: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 0 start; the menu starts on Kempston.
 Keys: Q left, W right, E down, R up, T throw flour; hold Caps Shift to pause. Controller: stick moves
-Charlie, A or right trigger throws flour, START = 0, BACK (held) pauses. F3: Charlie, the ingredients
+Charlie, A or right trigger throws flour, START = 0, LT (held) pauses. F3: Charlie, the ingredients
 and the nasties each in their own colour.
 Firelord: 1 Kempston joystick (chosen), 2 cursor, 3 Interface II, 4 keyboard (Q up, A down, O left,
 P right, M fire), 5 define your own keys (pause, fire, up, down, right, left), 0 start. Controller:
@@ -339,7 +350,7 @@ Controller: stick moves Frankie, A or right trigger is fire, START = 0. F3: Fran
 characters keep their own colour in front of the furniture. F7: the menu's tune on a synth.
 Zombie Zombie: a control starts; on the menu E girl, R boy, T demo, Q joystick (K Kempston,
 S Sinclair, P Protek or cursor keys, the default). Keys: 5 6 7 8 move, 0 or the bottom row fire.
-Controller: stick or D-pad moves, A or right trigger is fire, START = 0. F3: the zombies, the
+Controller: stick or D-pad moves, A or right trigger is fire, START = 0; on the menu X girl, Y boy. F3: the zombies, the
 player and the helicopter keep their own colour in front of the buildings. F7: the tunes on a
 synth.
 Pyjamarama: any key leaves the title; on the menu 1 Sinclair joystick (6 7 0), 2 Kempston,
@@ -361,14 +372,16 @@ for skill level 1, 5 or 9. F3: the characters stay black on the coloured water a
 F7: the menu's tune on a synth.
 Saboteur II: any key leaves the reward screen; on the menu K keyboard, P Protek, J Kempston,
 R redefine keys, M a mission code, S start. Keys as Saboteur!'s. Controller (the menu starts
-on Kempston): stick moves, A or right trigger fires, START = S. F3: the background keeps
+on Kempston): stick moves, A or right trigger fires; on the menu left and right choose and A
+picks (start, a mission code, the controls), or START = S. F3: the background keeps
 its colours around Nina (the original blacks out every cell she is in). F7: the title tune
 on a synth, with real drums.
 Daley Thompson's Decathlon, day 1 and day 2 (two games, the two programs of the tape): on the menu
 1 keyboard, 2 Kempston joystick, 3 Protek, 4 Sinclair, 5 demo; with the keyboard REDEFINE KEYS
 Y or N; then your name: M and N go round the letters, Symbol Shift picks one. Keys: N left foot
 and M right foot in turn to run, Symbol Shift jumps or throws. Controller: START = 2 (Kempston),
-left and right in turn to run, A or right trigger jumps or throws. F7: the tunes (before each
+left and right go round your name's letters and A picks one, then left and right in turn to run,
+A or right trigger jumps or throws. F7: the tunes (before each
 event, at the end of the day) on a synth.
 Monty on the Run: on the menu up and down move the star, jump picks it: 1 the Freedom Kit (choose
 five things), 2 high scores, 3 play; hold the key, the menu looks at the keys between the
@@ -379,7 +392,7 @@ sewers, the stars, the tree stump, the road, the harbour, the hall). F7: the men
 Chuckie Egg: S starts (once the title's text scrolls), then 1-4 players; R redefines the keys, I
 instructions. Keys: 2 up, W down, 9 left, 0 right, Z or M jump; Caps Shift + H pauses (S goes on),
 Caps Shift + A back to the title. Controller: stick or D-pad moves, A or right trigger jumps,
-START = S, Y = one player. F3: Harry and the hens in their own colours, in front of the ladders.
+START = S, Y = one player, LT pauses (START goes on). F3: Harry and the hens in their own colours, in front of the ladders.
 F4: a picture behind each screen (a barn, a farmyard, a hen house, fields, a hay loft, haystacks,
 an orchard, a pond). F7: the opening tune and the one when Harry dies on a synth.
 Cyclone: the menu starts on 4 Kempston (1 information, 2 keyboard, 3 Interface II, 5 Protek/AGF),
@@ -391,24 +404,29 @@ Elite: Y loads a commander, any other key starts a new one (Jameson); then SPACE
 keyboard, fire or the stick left on the controller. Keys: N/M roll, S/X dive and climb,
 SPACE/Symbol Shift (left Ctrl) faster/slower, A laser, T target and F fire a missile, U unarm
 it, E E.C.M., W energy bomb, Q escape capsule, C docking computer, 1-4 the views (docked: 1
-launch, 2 buy, 3 sell, 4 equip), H hyperspace (G then H: to the next galaxy), J torus jump,
+launch, 2 buy, 3 sell, 4 equip), H hyperspace (G and H together: to the next galaxy), J torus jump,
 I/O the charts, D distance, B home the cursor, P data on a system, K market, L status, ENTER
 inventory, R find a planet. Caps Shift pauses (SPACE goes on; R, D, K, Y, B, Q, S are the
 options then). Symbol Shift when docked saves or loads the commander: to "Elite.tap" next to
 the game, a tape file emulators open too. Controller: stick rolls, dives and climbs, A or right
 trigger fires the laser, X fires a missile, Y targets it, B E.C.M., RB faster, LB slower,
-START = ENTER, BACK pauses. F4: space behind the 3D view, turning and sliding with the ship.
+START = ENTER, right stick up the market prices, down pause; with LT held, D-pad 1-4 (up
+launches), A hyperspace, B docking computer, X torus jump, Y status, LB and RB the charts (the
+stick moves the cursor), START data on the system, RT distance, left stick click cursor home,
+right stick click find a planet, right stick up energy bomb, down escape capsule, left unarm,
+right galactic jump. Amounts are chosen at the top of the screen: left and right, A types, X goes
+on, BACK leaves. F4: space behind the 3D view, turning and sliding with the ship.
 
 R-Type: fire (0, or A) skips the credits at the start; any key goes on at "REWIND SIDE 2" and
 "STOP TAPE" (the levels then load at once). The fire that starts a game picks the controls: 0
 the keys 6 7 8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joystick's, or the
 keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or
 calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
-A or right trigger fires (hold it to charge), B the Force. Stereo: the shots, hits and explosions
+A or right trigger fires (hold it to charge), B the Force, LT pauses, START goes on. Stereo: the shots, hits and explosions
 from where they happen (the game has no music). Rumble: the ship destroyed, a fully charged beam.
 Dizzy: SPACE starts; Z X left and right, SPACE jumps, ENTER picks up, drops or uses; P pauses (P
 again goes on), Q goes back to the title. Also the keys 5 8 7 0, or a Kempston joystick after K on
-the title. Controller: stick or D-pad moves, A jumps (and starts), B picks up, drops or uses, BACK
+the title. Controller: stick or D-pad moves, A jumps (and starts), B picks up, drops or uses, LT
 pauses. F3: Dizzy and the things each in their own colour, Dizzy whole in front of what he walks
 past. F4: Katmandu by night behind the rooms (the forest, the mines, above the clouds, the
 insides). F7: the title tune on a synth. Stereo: the steps and the things from where they happen,

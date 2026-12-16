@@ -116,6 +116,7 @@ def recipes():
                         'clash': 'clash' in cfg, 'audio': recomp.has_music(cfg.get('audio', {})),
                         'ay': 'bank' in cfg,   # the Music option's AY: the 128K's music ([bank], the Dizzy games)
                         'backgrounds': 'backgrounds' in cfg,
+                        'lt': isinstance(cfg.get('pad', {}).get('lt'), dict),   # the controller's left trigger gives more commands
                         'stereo': recomp.stereo_of(cfg.get('audio', {})),
                         'cheats': [c['name'] for c in cfg.get('cheat', [])], 'walk': cfg.get('walk')})
     return sorted(out, key=lambda r: r['title'].lower())

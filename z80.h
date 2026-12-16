@@ -19,7 +19,15 @@ extern const char game_title[];
 extern const int game_wait_key;
 extern const int game_joystick;              /* 0 Kempston, 1 Sinclair 1, 2 Sinclair 2, 3 Cursor, 4 keys */
 extern const signed char game_joy_keys[5];   /* joystick 4: key for left, right, down, up, fire (row*8+bit, -2 none) */
-extern const signed char game_pad_keys[8];   /* A B X Y LB RB START BACK: -1 fire, -2 none, row*8+bit */
+extern const signed char game_pad_keys[10][2];   /* A B X Y LB RB START LT, right stick up, down: -1 fire, -2 none, row*8+bit (and a second key with it) */
+extern const signed char game_pad_lt[18][2]; /* [pad.lt]: the keys (one or two) each button presses with the left trigger held: A B X Y
+                                                LB RB START, D-pad up down left right, RT, L3, R3, right stick up down left right */
+extern const char *const game_pad_lt_help[]; /* ... and what they do, shown while it is held; empty: no [pad.lt] */
+typedef struct { const char *keys; signed char leave, stick[3]; } PadType;
+extern const PadType game_pad_type[];        /* [[pad.type]]: the keys to choose from when the game waits for a number or a name; the one that leaves (-2 none);
+                                                with no keys, those of the stick's left and right and of A then ("press any key") */
+extern int pad_asked;                        /* ... its number, set by its "at" instructions since the last frame */
+int game_pad_typing(void);                   /* which of them it waits for now, from 1; 0 none */
 extern const int game_pad_fourway;           /* [pad] fourway: one stick axis at a time (games that check up/down first) */
 extern const uint8_t mem_init[65536], codemap[65536];
 extern const int game_clash;                 /* 1: game.toml has [clash] (colour clash fix) */

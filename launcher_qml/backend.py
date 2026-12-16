@@ -580,7 +580,9 @@ class Backend(QObject):
             g = self.by_name[name]
             lines = list(g['about'].get('controls', [])) + [
                 'While playing: Esc, right click or BACK + START on the controller: the menu (shader, colour clash fix, '
-                'background, music, rumble, border, full screen, keys, quit). F1: keys and controller. Pause: pause.']
+                'background, music, rumble, border, full screen, keys, quit). F1: keys and controller. Pause: pause.',
+                'Only a controller? BACK opens and closes the Spectrum\'s keyboard on the screen'
+                + ('; the left trigger, held, gives the other commands.' if g.get('lt') else '.')]
             return {'title': f'Controls - {g["title"]}', 'lines': lines}
         import PIL
         return {'title': 'About ZX Recomp', 'lines': [

@@ -79,7 +79,7 @@ static int gl_ok;
 static int border_px = 32;
 static const char *border_name(void) { return border_px == 48 ? "full" : border_px ? "mini" : "none"; }
 static uint32_t pix[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
-static uint8_t border, keyrow[8], kempston;
+static uint8_t border, keyrow[8], kempston, rows_read;   /* rows_read: the keyrows the game has looked at since the last frame (a bit each) */
 unsigned frame_no;   /* z80.h: game.toml's expressions may read it */
 static unsigned test_frames, trace_from, trace_to;
 static const char *dump_path;
@@ -92,6 +92,7 @@ static unsigned shot_frame, shot_every;   /* --shot N PREFIX: frame N as PREFIX-
                                              --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp... */
 static const char *shot_prefix;
 static FILE *test_in;
+static FILE *pad_in;        /* --pad FILE (test runs): the controller instead of the keys: an XINPUT_GAMEPAD (12 bytes) a frame */
 int rzx_on;                 /* --rzx: a recording replayed (load_rzx, rzx_irq, io_in) */
 uint32_t rzx_end;           /* the R count at which the recording's frame ends (LD R,A moves it with R) */
 int contention = 1;         /* the ULA's contention (z80.h): --no-contention turns it off (verify.py's Simulator) */
@@ -573,7 +574,7 @@ uint8_t io_in(uint16_t port) {
     if ((uint8_t)port == 0x1F && game_joystick == 0) return kempston;   /* 000FUDLR */
     if (port & 1) return 0xFF;
     for (int r = 0; r < 8; r++)
-        if (!(port & (0x100 << r))) v &= keyrow[r];
+        if (!(port & (0x100 << r))) { v &= keyrow[r]; rows_read |= (uint8_t)(1 << r); }
     return v | 0xE0;
 }
 /* ---- the border through the frame (the user, 2026-12-13: as a real Spectrum's): each change of its colour with its
@@ -1235,6 +1236,57 @@ static int help_text(int gap) {   /* gap 1: a blank row between sections; return
     help_line(&row, pc, text);
     return row;
 }
+/* [pad.lt], [[pad.type]] and the keyboard on the screen (pad_lt, pad_type below), on black bands: the commands while the
+ * left trigger is held, half above and half below (in the border, when there is one); a row of keys to choose from, above;
+ * the Spectrum's 40 keys, below */
+#define LT_SHOW 12   /* frames the trigger is held before its list comes up */
+static int lt_frames, pad_used, type_set, type_at, type_show;
+static void pad_band(int row, int rows) {
+    for (int i = row * 8 * SW; i < (row + rows) * 8 * SW; i++) pix[i] = 0xFF000000;
+}
+int pad_asked;   /* z80.h */
+static int kb_on, kb_back, kb_row = 2, kb_col = 4, kb_shift;   /* opened by the player; BACK pressed; the key under the cursor; CAPS 1, SYMBOL SHIFT 2 waiting for the next key */
+static int kb_shown(void) { return kb_on || (type_show && game_pad_type[type_set - 1].keys[0] == '*'); }
+static const char kb_keys[4][11] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL\1", "\2ZXCVBNM\3\4" };   /* 1 ENTER, 2 CAPS SHIFT, 3 SYMBOL SHIFT, 4 SPACE */
+static int kb_code(int r, int c) { return c < 5 ? (3 - r) * 8 + c : (4 + r) * 8 + 9 - c; }   /* keyrow's */
+static void draw_kb(void) {
+    static const char names[4][4] = { "ENT", "CAP", "SYM", "SPC" };
+    static const char hint[] = "X enter B delete Y space BACK close";
+    const int y0 = SH - 32, w = 24;
+    pad_band(SH / 8 - 4, 4);
+    pad_band(0, 1);
+    text_at((SW - (int)(sizeof hint - 1) * FW) / 2, 1, hint, (int)sizeof hint - 1, palette[7]);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 10; c++) {
+            const char *s = kb_keys[r] + c;
+            int n = *s < 8 ? 3 : 1, x = (SW - 10 * w) / 2 + c * w + (w - n * FW) / 2, y = y0 + r * 8 + 1, at = r == kb_row && c == kb_col;
+            int down = (*s == 2 && kb_shift & 1) || (*s == 3 && kb_shift & 2);
+            if (at || down)
+                for (int j = y - 1; j < y + FW; j++) for (int k = -1; k <= n * FW; k++) pix[j * SW + x + k] = palette[at ? 14 : 13];
+            text_at(x, y, n == 3 ? names[*s - 1] : s, n, at || down ? 0xFF000000 : palette[15]);
+        }
+}
+static void draw_lt(void) {
+    int n = 0, top;
+    while (game_pad_lt_help[n]) n++;
+    top = (n + 1) / 2;
+    pad_band(0, top);
+    pad_band(SH / 8 - (n - top), n - top);
+    for (int i = 0; i < n; i++)
+        text_at(4, (i < top ? i : SH / 8 - n + i) * 8 + 1, game_pad_lt_help[i], (int)strlen(game_pad_lt_help[i]), palette[15]);
+}
+static void draw_type(void) {
+    const PadType *t = &game_pad_type[type_set - 1];
+    const char *hint = t->leave >= 0 ? "A type X enter B delete BACK leave" : "A type X enter B delete";
+    int n = (int)strlen(t->keys), x = (SW - (2 * n - 1) * FW) / 2, y0 = SH > 192 ? 9 : 1;
+    pad_band(0, SH > 192 ? 4 : 2);
+    for (int i = 0; i < n; i++) {
+        if (i == type_at)
+            for (int y = y0 - 1; y < y0 + FW; y++) for (int k = -1; k < FW; k++) pix[y * SW + x + i * 2 * FW + k] = palette[14];
+        text_at(x + i * 2 * FW, y0, t->keys + i, 1, i == type_at ? 0xFF000000 : palette[15]);
+    }
+    text_at((SW - (int)strlen(hint) * FW) / 2, y0 + 8, hint, (int)strlen(hint), palette[7]);
+}
 static void draw_help(void) {
     int rows = SH / 8, gap, row;
     for (int i = 0; i < SW * SH; i++) pix[i] = 0xFF000000 | (pix[i] >> 3 & 0x1F1F1F);   /* the game, faint */
@@ -1249,11 +1301,11 @@ static void draw_help(void) {
  * item or Shift+F2 opens (the user: as the menu, not a Windows window) */
 #define MAX_SHADE 64   /* shaders listed (F2 goes through any number) */
 #define MAX_CHEAT 16   /* [[cheat]]s a game may have (recomp.py's MAX_CHEAT) */
-enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_STEREO, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_CHEATS, M_QUIT, M_BACK,
+enum { M_RESUME, M_SAVE, M_LOAD, M_SHADER, M_CLASH, M_BG, M_MUSIC, M_STEREO, M_RUMBLE, M_BORDER, M_FULL, M_BEZEL, M_KEYS, M_KB, M_CHEATS, M_QUIT, M_BACK,
        M_CHEAT, M_SHADE = M_CHEAT + MAX_CHEAT, M_ITEMS = M_SHADE + MAX_SHADE };
 static const char *const menu_names[M_ITEMS] = { "Back to the game", "Save state", "Load state", "Shader", "Colour fix", "Background", "Music",
                                                  "Stereo", "Rumble", "Border", "Full screen", "Bezel (full screen)",
-                                                 "Keys and controller", "Cheats", "Quit", "Back to the menu" };
+                                                 "Keys and controller", "Keyboard on the screen", "Cheats", "Quit", "Back to the menu" };
 /* the bezel (--bezel: the launcher's Bezel option, user 2026-12-06): the menu switches it while a game has one, and
  * zxrecomp.ini bezel=on/off tells the launcher (its sync_ini), as border and shader do */
 static int bezel_loaded, bezel_on;
@@ -1363,7 +1415,7 @@ static int menu_has(int i) {   /* the items this game has, on the page shown */
     if (menu_page) return i == M_BACK || (i >= M_CHEAT && i - M_CHEAT < cheat_count());
     return i == M_SHADER ? gl_ok : i == M_CLASH ? game_clash : i == M_BG ? game_backgrounds > 0 : i == M_MUSIC ? game_audio || game_bank_len
          : i == M_STEREO ? game_stereo : i == M_RUMBLE ? game_rumble : i == M_BEZEL ? bezel_loaded
-         : i == M_CHEATS ? cheat_count() > 0 : i < M_BACK;
+         : i == M_KB ? pad != NULL : i == M_CHEATS ? cheat_count() > 0 : i < M_BACK;
 }
 static int full_screen(void) { return wnd && (SDL_GetWindowFlags(wnd) & SDL_WINDOW_FULLSCREEN); }
 static const char *menu_value(int i) {
@@ -1511,11 +1563,13 @@ static void render(void) {
     place_background();
     if (state_plain) return;
     if (help_on || menu_on) { bg_view.img = NULL; if (help_on) draw_help(); else draw_menu(); }
+    else if (lt_frames > LT_SHOW) draw_lt();
     else if (frame_no < toast_until) {   /* a dark band across the top, the line in the middle */
         int len = (int)strlen(toast);
         for (int i = 0; i < SW * 11; i++) pix[i] = 0xFF000000 | (pix[i] >> 2 & 0x3F3F3F);
         text_at((SW - len * FW) / 2, 2, toast, len, palette[15]);
-    }
+    } else if (type_show && !kb_shown()) draw_type();
+    if (!help_on && !menu_on && lt_frames <= LT_SHOW && kb_shown()) draw_kb();
 }
 /* ---- the bezel (--bezel FILE: the launcher's Bezel option, a Bezel Project frame made a QOI): round the picture at
  * full screen only (a window keeps the picture's own shape); video.c puts the picture in its window ---- */
@@ -1665,6 +1719,7 @@ static void menu_act(int dir) {   /* -1 left, 1 right, 0 Enter or A */
         video_ini_set("bezel", bezel_on ? "on" : "off");
         break;
     case M_KEYS: if (!dir) toggle_help(); break;
+    case M_KB: if (!dir) { kb_on = pad_used = 1; menu_close(); } break;
     case M_QUIT: if (!dir) exit(0); break;
     case M_CHEATS: if (!dir) menu_page_to(1); break;
     case M_BACK: if (!dir) { if (menu_page == 2) shade_close(1); else menu_page_to(0); } break;
@@ -1706,7 +1761,7 @@ static void on_event(const SDL_Event *e) {
     case SDL_EVENT_QUIT: exit(0);
     case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e->gdevice.which); return;
     case SDL_EVENT_GAMEPAD_REMOVED:
-        if (pad && SDL_GetGamepadID(pad) == e->gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; first_pad(); }
+        if (pad && SDL_GetGamepadID(pad) == e->gdevice.which) { SDL_CloseGamepad(pad); pad = NULL; kb_on = type_show = 0; first_pad(); }
         return;
     /* mouse: right click opens and closes the menu; in it, pointing chooses, a click acts (on "<": back
        one), the wheel moves; any click leaves the keys page */
@@ -1727,7 +1782,9 @@ static void on_event(const SDL_Event *e) {
             }
         }
         return;
-    case SDL_EVENT_KEY_DOWN: break;
+    case SDL_EVENT_KEY_DOWN:
+        if (!menu_on) pad_used = kb_on = type_show = 0;   /* no keyboard on the screen for who has one */
+        break;
     case SDL_EVENT_WINDOW_RESIZED: case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: quiet_hover(); return;
     default: return;
     }
@@ -1811,6 +1868,7 @@ static int pad_get(XINPUT_GAMEPAD *g) {
         { SDL_GAMEPAD_BUTTON_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_LEFT }, { SDL_GAMEPAD_BUTTON_DPAD_RIGHT, XINPUT_GAMEPAD_DPAD_RIGHT },
     };
     memset(g, 0, sizeof *g);
+    if (pad_in) return fread(g, sizeof *g, 1, pad_in) == 1;
     if (!pad || SDL_GetKeyboardFocus() != wnd) return 0;
     for (int i = 0; i < (int)(sizeof map / sizeof *map); i++)
         if (SDL_GetGamepadButton(pad, (SDL_GamepadButton)map[i].b)) g->wButtons |= map[i].x;
@@ -1823,6 +1881,7 @@ static int pad_get(XINPUT_GAMEPAD *g) {
     return 1;
 }
 static void press(int code) { keyrow[code >> 3] &= (uint8_t)~(1 << (code & 7)); }
+static void press_two(const signed char *k) { for (int i = 0; i < 2; i++) if (k[i] >= 0) press(k[i]); }   /* -2: none */
 int key_down(int code) { return !(keyrow[code >> 3] & 1 << (code & 7)); }
 
 /* Pad controls the game never sees: BACK + START together = the menu (and back), right stick
@@ -1831,6 +1890,7 @@ int key_down(int code) { return !(keyrow[code >> 3] & 1 << (code & 7)); }
  * stick to move and change, A to choose, B to go back. Act once per press. */
 enum { P_NEXT = 1, P_PREV = 2, P_MENU = 8, P_CLASH = 16, P_UP = 32, P_DOWN = 64, P_LEFT = 128,
        P_RIGHT = 256, P_A = 512, P_B = 1024 };
+static int pad_lt_held(const XINPUT_GAMEPAD *g) { return game_pad_lt_help[0] && g->bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD; }
 static void pad_system(const XINPUT_GAMEPAD *g) {
     static int prev;
     const WORD menu = XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START, b = g->wButtons;
@@ -1859,6 +1919,7 @@ static void pad_system(const XINPUT_GAMEPAD *g) {
         return;
     }
     if (hit & P_MENU) { menu_open(); return; }
+    if (pad_lt_held(g)) return;   /* [pad.lt] has the right stick and its click */
     if ((hit & (P_NEXT | P_PREV)) && gl_ok) { video_select(hit & P_NEXT ? 1 : -1); set_title(); }
     if ((hit & P_CLASH) && game_clash) toggle_clash();
 }
@@ -1867,13 +1928,12 @@ static void pad_system(const XINPUT_GAMEPAD *g) {
  * sideways a little off the horizontal went up or down. A diagonal keeps one axis: the stick's
  * longer one; on the D-pad or the arrows, the direction just added (rolling the thumb to turn
  * early in a maze), and while both stay held, the same one. */
-#define STICK_DEAD 16000   /* half the left stick's travel (XInput's 7849 moved at a touch: the user, 2026-12-02) */
+#define STICK_DEAD 20000   /* 61% of the left stick's travel (XInput's 7849 moved at a touch, and half of it still did) */
 static uint8_t one_axis(uint8_t joy, int dx, int dy) {
     static uint8_t last, sideways;
     const uint8_t h = J_LEFT | J_RIGHT, v = J_UP | J_DOWN;
-    const int dead = STICK_DEAD;
     int diagonal = (joy & h) && (joy & v);
-    if (diagonal && (abs(dx) > dead || abs(dy) > dead)) sideways = abs(dx) >= abs(dy);
+    if (diagonal && (double)dx * dx + (double)dy * dy >= (double)STICK_DEAD * STICK_DEAD) sideways = abs(dx) >= abs(dy);
     else if (diagonal && !((last & h) && (last & v))) sideways = !(last & h);
     last = joy;
     return diagonal ? (uint8_t)(joy & ~(sideways ? v : h)) : joy;
@@ -1888,6 +1948,123 @@ static uint8_t stick_dirs(int x, int y) {
     if ((double)x * x + (double)y * y < dead * dead) return 0;
     return dirs[(int)floor(atan2(y, x) / (PI / 4) + 0.5) & 7];
 }
+/* [pad.lt]: with the left trigger held the buttons press other keys (Elite has more commands than a controller has
+ * buttons). One pressed with it held stays so till let go, whatever the trigger does: no shot when the trigger goes first.
+ * START reaches the game when let go: read_keys' own. Takes out of g what it used */
+static void pad_lt(XINPUT_GAMEPAD *g) {
+    static const WORD dpad[4] = { XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_DPAD_DOWN, XINPUT_GAMEPAD_DPAD_LEFT, XINPUT_GAMEPAD_DPAD_RIGHT };
+    static unsigned was, taken;
+    unsigned now = 0;
+    const int rs[4] = { g->sThumbRY, -g->sThumbRY, -g->sThumbRX, g->sThumbRX };
+    for (int i = 0; i < 6; i++) if (g->wButtons & pad_buttons[i]) now |= 1u << i;
+    for (int i = 0; i < 4; i++) if (g->wButtons & dpad[i]) now |= 1u << (7 + i);
+    if (g->bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) now |= 1u << 11;
+    if (g->wButtons & XINPUT_GAMEPAD_LEFT_THUMB) now |= 1u << 12;
+    if (g->wButtons & XINPUT_GAMEPAD_RIGHT_THUMB) now |= 1u << 13;
+    for (int i = 0; i < 4; i++) if (rs[i] > (was & 1u << (14 + i) ? 12000 : 24000)) now |= 1u << (14 + i);   /* as pad_system's */
+    if (pad_lt_held(g)) { taken |= now & ~was; lt_frames++; } else lt_frames = 0;
+    taken &= now;
+    was = now;
+    for (int i = 0; i < 18; i++)
+        if (taken & 1u << i) {
+            press_two(game_pad_lt[i]);
+            if (i < 6) g->wButtons &= (WORD)~pad_buttons[i];
+            else if (i >= 7 && i < 11) g->wButtons &= (WORD)~dpad[i - 7];
+            else if (i == 11) g->bRightTrigger = 0;
+            else if (i >= 14) g->sThumbRY = 0;
+        }
+}
+/* The keyboard on the screen: the Spectrum's keys, for who has only the controller; BACK opens and closes it in every game
+ * (let go alone: with START it is the menu) and does nothing else (the user, 2026-12-16). [[pad.type]]: the game waits for
+ * a number or a name: a few keys in a row, or the whole keyboard, come up by themselves; BACK gives up, where the game has
+ * a key for it. The stick or the D-pad chooses (kept held: on and on), A presses, X is ENTER, B deletes (CAPS SHIFT + 0), Y
+ * is SPACE. CAPS and SYM stay for the next key. A key is down as long as
+ * its button, 6 frames at least (24 in a row: Saboteur's blinking cursor reads the keys now and then), and no more once the game has taken it ([[pad.type]]: not waiting); pressed while the game
+ * is not waiting yet, it comes then. Takes the stick and the buttons out of g meanwhile: the game goes on running */
+static void pad_type(XINPUT_GAMEPAD *g) {
+    static int was, held_for, want, button, down_for, closed, left;
+    static signed char down[2] = { -2, -2 };
+    static int asked, asked_for;
+    const int dirs = stick_dirs(g->sThumbLX, g->sThumbLY);
+    int now, hit, step, full, set;
+    if (pad_asked) { asked = pad_asked; asked_for = 12; }   /* "at": a waiting loop may go round slower than the frames */
+    else if (asked_for) { asked_for--; pad_asked = asked; }
+    set = game_pad_typing();
+    pad_asked = 0;
+    if (kb_back) {
+        kb_back = 0;
+        if (type_show && !kb_shown() && game_pad_type[type_set - 1].leave >= 0) want = 256;
+        else if (kb_shown()) { if (!kb_on) closed = 28; kb_on = type_show = 0; }
+        else kb_on = 1;
+    }
+    if (test_frames && set && !type_show) fprintf(stderr, "typing %u %d\n", frame_no, set);   /* pad_play.py looks for it */
+    if (set && !game_pad_type[set - 1].keys[0] && !kb_on) {   /* no keys to show: the stick and A press these ("press any key") */
+        const signed char *k = game_pad_type[set - 1].stick;
+        int fire = g->wButtons & XINPUT_GAMEPAD_A || g->bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD;
+        if (dirs & J_LEFT || g->wButtons & XINPUT_GAMEPAD_DPAD_LEFT) press(k[0]);
+        if (dirs & J_RIGHT || g->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) press(k[1]);
+        if (fire) press(k[2]);
+        return;
+    }
+    now = (dirs & J_LEFT || g->wButtons & XINPUT_GAMEPAD_DPAD_LEFT ? 1 : 0) | (dirs & J_RIGHT || g->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT ? 2 : 0)
+        | (dirs & J_UP || g->wButtons & XINPUT_GAMEPAD_DPAD_UP ? 4 : 0) | (dirs & J_DOWN || g->wButtons & XINPUT_GAMEPAD_DPAD_DOWN ? 8 : 0);
+    for (int i = 0; i < 4; i++) if (g->wButtons & pad_buttons[i]) now |= 16 << i;   /* A B X Y */
+    hit = now & ~was;
+    was = now;
+    if (down_for) {
+        if ((kb_on || set) && (down_for < (kb_shown() ? 6 : 24) || now & button)) { down_for++; press_two(down); }
+        else down_for = 0;
+    }
+    if (set && pad_used && !closed) {
+        if (set != type_set) type_at = 0;
+        if (!type_show && !kb_on) hit = want = 0;   /* what was held when it came up is not for it */
+        type_set = set;
+        type_show = 28;   /* not waiting for a moment: Elite lets 20 frames go by between two keys */
+    } else if (type_show) type_show--;
+    if (closed) closed = set ? 28 : closed - 1;   /* closed by the player: not again until the game has stopped waiting a while */
+    if (!pad_used) type_show = kb_on = 0;
+    if (!type_show && !kb_on) {   /* the buttons still down when it went are not the game's till let go */
+        want = 0;
+        left &= now;
+        for (int i = 0; i < 4; i++) if (left & 16 << i) g->wButtons &= (WORD)~pad_buttons[i];
+        return;
+    }
+    left = now;
+    full = kb_shown();
+    if (hit & 0xF0) want = hit & 0xF0;
+    held_for = now & 15 ? held_for + 1 : 0;
+    step = held_for == 1 || (held_for > 15 && held_for % 4 == 0) || hit & 15;
+    if (step && full) {
+        kb_col = (kb_col + (now & 2 ? 1 : now & 1 ? 9 : 0)) % 10;
+        kb_row = (kb_row + (now & 8 ? 1 : now & 4 ? 3 : 0)) % 4;
+    } else if (step && set) {
+        int n = (int)strlen(game_pad_type[set - 1].keys);
+        type_at = (type_at + (now & 2 ? 1 : now & 1 ? n - 1 : 0)) % n;
+    }
+    if (want && !down_for && (kb_on || set)) {
+        button = want;
+        down[0] = down[1] = -2;
+        if (want & 16 && full) {
+            const char k = kb_keys[kb_row][kb_col];
+            if (k == 2 || k == 3) kb_shift ^= k - 1;
+            else {
+                down[0] = (signed char)kb_code(kb_row, kb_col);
+                if (kb_shift) down[1] = kb_shift & 1 ? 0 : 7 * 8 + 1;   /* both: extended mode, no game's */
+                kb_shift = 0;
+            }
+        } else if (want & 16) {
+            for (int r = 0; r < 4; r++) for (int c = 0; c < 10; c++)
+                if (kb_keys[r][c] == game_pad_type[set - 1].keys[type_at]) down[0] = (signed char)kb_code(r, c);
+        } else if (want & 64) down[0] = 6 * 8;                         /* ENTER */
+        else if (want & 32) { down[0] = 0; down[1] = 4 * 8; }         /* CAPS SHIFT + 0 */
+        else if (want & 128) down[0] = 7 * 8;                          /* SPACE */
+        else down[0] = game_pad_type[set - 1].leave;
+        want = 0;
+        if (down[0] >= 0) { down_for = 1; press_two(down); }
+    }
+    g->wButtons &= XINPUT_GAMEPAD_START | XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_LEFT_SHOULDER | XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    g->sThumbLX = g->sThumbLY = 0;
+}
 static void read_keys(void) {
     XINPUT_GAMEPAD gp;
     uint8_t joy = 0, button_joy = 0;   /* button_joy: buttons [pad] gives a joystick direction (Pentagram's X: down, jump) */
@@ -1900,31 +2077,37 @@ static void read_keys(void) {
         test_in = NULL;
         memset(keyrow, 0x1F, 8);
     }
-    if (SDL_GetKeyboardFocus() != wnd) return;
-    for (int r = 0; r < 8; r++)
-        for (int b = 0; b < 5; b++)
-            for (int k = 0; k < 2; k++)
-                if (keymap[r][b][k] && held(keymap[r][b][k])) press(r * 8 + b);
-    joy |= (held(SDLK_LEFT) ? J_LEFT : 0) | (held(SDLK_RIGHT) ? J_RIGHT : 0) | (held(SDLK_DOWN) ? J_DOWN : 0)
-         | (held(SDLK_UP) ? J_UP : 0) | (held(SDLK_RCTRL) ? J_FIRE : 0);
+    if (!pad_in) {
+        if (SDL_GetKeyboardFocus() != wnd) return;
+        for (int r = 0; r < 8; r++)
+            for (int b = 0; b < 5; b++)
+                for (int k = 0; k < 2; k++)
+                    if (keymap[r][b][k] && held(keymap[r][b][k])) press(r * 8 + b);
+        joy |= (held(SDLK_LEFT) ? J_LEFT : 0) | (held(SDLK_RIGHT) ? J_RIGHT : 0) | (held(SDLK_DOWN) ? J_DOWN : 0)
+             | (held(SDLK_UP) ? J_UP : 0) | (held(SDLK_RCTRL) ? J_FIRE : 0);
+    }
     if (pad_get(&gp)) {
         const XINPUT_GAMEPAD *g = &gp;
-        /* START and BACK reach the game when let go, for a few frames, and only if the other one was not pressed
-           meanwhile nor the menu opened: BACK + START open the menu, and the games whose pause is on BACK (or START)
-           took it from the first of the two and came back from the menu paused */
-        static int down[2], spoilt[2], pulse[2];   /* START, BACK */
+        /* START and BACK act when let go, START until the game has looked at its key, 12 frames at least (Elite's title
+           takes a key every 11 frames) and 60 at most (Mikie's menu looks every 35 or so), and only if the other one was not pressed meanwhile nor
+           the menu opened: BACK + START open the menu, and the games whose pause is on START took it from the first of
+           the two and came back from the menu paused */
+        static int down[2], spoilt[2], pulse, seen, lt;   /* START, BACK; START: frames down, looked at, pressed with the left trigger held ([pad.lt]) */
         pad_system(g);
         for (int k = 0; k < 2; k++) {
             WORD me = pad_buttons[6 + k], other = pad_buttons[7 - k];
             if (g->wButtons & me) {
-                if (!down[k]) { down[k] = 1; spoilt[k] = 0; }
+                if (!down[k]) { down[k] = 1; spoilt[k] = 0; if (!k) lt = pad_lt_held(g); }
                 if ((g->wButtons & other) || menu_on || help_on) spoilt[k] = 1;
             } else if (down[k]) {
                 down[k] = 0;
-                if (!spoilt[k]) pulse[k] = 6;
+                if (!spoilt[k]) { if (k) kb_back = 1; else { pulse = 1; seen = 0; } }
             }
         }
         if (menu_on || help_on) { memset(keyrow, 0x1F, 8); return; }   /* opened just now: nothing for the game */
+        if (g->wButtons || g->bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD || stick_dirs(g->sThumbLX, g->sThumbLY)) pad_used = 1;
+        if (game_pad_lt_help[0]) pad_lt(&gp);
+        pad_type(&gp);
         dx = g->sThumbLX;
         dy = g->sThumbLY;
         joy |= stick_dirs(dx, dy);
@@ -1933,13 +2116,21 @@ static void read_keys(void) {
         if (g->wButtons & XINPUT_GAMEPAD_DPAD_DOWN) joy |= J_DOWN;
         if (g->wButtons & XINPUT_GAMEPAD_DPAD_UP) joy |= J_UP;
         if (g->bRightTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) joy |= J_FIRE;
-        for (int i = 0; i < 8; i++)
-            if (i < 6 ? (g->wButtons & pad_buttons[i]) != 0 : pulse[i - 6] && pulse[i - 6]--) {
-                if (game_pad_keys[i] == -1) joy |= J_FIRE;
-                else if (game_pad_keys[i] <= -3) button_joy |= 1 << (-3 - game_pad_keys[i]);   /* left right down up */
-                else if (game_pad_keys[i] >= 0) press(game_pad_keys[i]);
+        for (int i = 0; i < 10; i++)
+            if (i < 6 ? (g->wButtons & pad_buttons[i]) != 0 : i == 6 ? pulse > 0 : i == 7 ? g->bLeftTrigger > XINPUT_GAMEPAD_TRIGGER_THRESHOLD
+                : (i == 8 ? g->sThumbRY : -g->sThumbRY) > 24000) {
+                const signed char *k = i == 6 && lt ? game_pad_lt[6] : game_pad_keys[i];
+                if (i == 6) {
+                    for (int j = 0; j < 2; j++) if (pulse > 1 && k[j] >= 0 && rows_read & 1 << (k[j] >> 3)) seen = 1;
+                    if (pulse > (seen ? 12 : 60)) { pulse = 0; continue; }
+                    pulse++;
+                }
+                if (k[0] == -1) joy |= J_FIRE;
+                else if (k[0] <= -3) button_joy |= 1 << (-3 - k[0]);   /* left right down up */
+                else press_two(k);
             }
     }
+    rows_read = 0;
     if (game_pad_fourway) joy = one_axis(joy, dx, dy);
     joy |= button_joy;   /* after fourway: the stick's up and X's down together, as forward and jump on the keys */
     if (game_joystick == 0)
@@ -2069,23 +2260,31 @@ static void audio_mix(int16_t *out) {   /* the frame that ended at the last inte
     memmove(aye_r, aye_r + ae, naye);
     memmove(aye_v, aye_v + ae, naye);
 }
-static void audio_frame(void) {
-    static Uint64 freq, last;
+static void audio_frame(void) {   /* the frame's sound queued; audio_wait keeps the pace */
     int16_t buf[2 * SAMPLES];   /* left, right */
+    if (!aout) {
+        nev = 0;
+        naye = 0;
+        nnotes = 0;
+        return;
+    }
+    audio_mix(buf);
+    SDL_PutAudioStreamData(aout, buf, sizeof buf);
+}
+/* until it is time for the next frame: after this one is shown and before the keys are read, so that what is pressed
+ * goes into a frame shown at once (waited for between the two, every press was seen up to 20 ms later) */
+static void audio_wait(void) {
+    static Uint64 freq, last;
     if (!aout) {   /* no sound device: pace with the clock */
         Uint64 now;
         if (!freq) { freq = SDL_GetPerformanceFrequency(); last = SDL_GetPerformanceCounter(); }
         while ((now = SDL_GetPerformanceCounter()) - last < freq / 50) SDL_Delay(1);
         last += freq / 50;
         if (now - last > freq / 5) last = now;
-        nev = 0;
-        naye = 0;
-        nnotes = 0;
         return;
     }
-    while (SDL_GetAudioStreamQueued(aout) > aout_max * 2 * (int)sizeof *buf) SDL_Delay(1);   /* aout_max: sample pairs */
-    audio_mix(buf);
-    SDL_PutAudioStreamData(aout, buf, sizeof buf);
+    /* aout_max: sample pairs. About 100 ms at most: a device that stops taking sound must not stop the game for good */
+    for (int ms = 0; SDL_GetAudioStreamQueued(aout) > aout_max * 2 * (int)sizeof(int16_t) && ms < 100; ms++) SDL_Delay(1);
 }
 
 /* ---- frames ---- */
@@ -2334,12 +2533,14 @@ void frame_end(void) {
             fflush(stdout);
             exit(0);
         }
+        if (pad_in) { read_keys(); return; }
         if (!test_in || fread(keyrow, 1, 8, test_in) != 8) memset(keyrow, 0x1F, 8);
         return;
     }
     audio_frame();
     render();
     present();
+    audio_wait();
     pump();
     hold();
     read_keys();
@@ -2352,6 +2553,7 @@ static void wait_key(void) {
         audio_frame();
         render();
         present();
+        audio_wait();
         pump();
         hold();
         read_keys();
@@ -2453,6 +2655,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--test") && i + 1 < argc) test_frames = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--input") && i + 1 < argc) test_in = fopen(argv[++i], "rb");
+        else if (!strcmp(argv[i], "--pad") && i + 1 < argc) pad_in = fopen(argv[++i], "rb");
         else if (!strcmp(argv[i], "--state") && i + 1 < argc) state_path = argv[++i];
         else if (!strcmp(argv[i], "--rzx") && i + 1 < argc) rzx_path = argv[++i];
         else if (!strcmp(argv[i], "--load-state") && i + 1 < argc) load_slot = atoi(argv[++i]);   /* the launcher: go on from it */
