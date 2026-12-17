@@ -2502,6 +2502,25 @@ static void read_keys(void) {
                 if (k >= 0) press(k);
             }
 }
+/* [taps] (Travel with Trashman's name and flights): the game looks at the keys once every 10 frames, so a press shorter
+   than that was often lost (half of those of a tenth of a second, on the Spectrum too). One made while it waits stays
+   down until it has looked, once, and ends the wait; a key already down, or pressed anywhere else in the game, is as it always was */
+static int taps_left;   /* frames of the wait left, at most: never down for good */
+static uint8_t tap[9];  /* the keyrows and the Kempston joystick */
+void taps_wait(void) { taps_left = 30; }
+void taps_read(void) { taps_left = 0; memset(tap, 0, sizeof tap); }
+int taps_now(void) { int n = 0; for (int r = 0; r < 9; r++) n |= tap[r]; return n; }
+static void keep_taps(void) {
+    static uint8_t was[9];
+    if (taps_left && !--taps_left) taps_read();
+    for (int r = 0; r < 9; r++) {
+        uint8_t now = r < 8 ? (uint8_t)(~keyrow[r] & 0x1F) : kempston;
+        if (taps_left) tap[r] |= (uint8_t)(now & ~was[r]);
+        was[r] = now;
+        if (r < 8) keyrow[r] &= (uint8_t)~tap[r];
+        else kempston |= tap[r];
+    }
+}
 static int pad_down(WORD buttons) {
     XINPUT_GAMEPAD g;
     return pad_get(&g) && (g.wButtons & buttons);
@@ -2893,7 +2912,7 @@ void frame_end(void) {
             fflush(stdout);
             exit(0);
         }
-        if (pad_in) { read_keys(); return; }
+        if (pad_in) { read_keys(); keep_taps(); return; }
         if (!test_in || fread(keyrow, 1, 8, test_in) != 8) memset(keyrow, 0x1F, 8);
         return;
     }
@@ -2904,6 +2923,7 @@ void frame_end(void) {
     pump();
     hold();
     read_keys();
+    keep_taps();
 }
 
 /* the loader's "press a key" on the loading screen */

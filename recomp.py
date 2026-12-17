@@ -1891,6 +1891,12 @@ def translate(cfg_file, out_dir, tape=None):
     for a in cfg.get('pad', {}).get('flag_at', []):
         code = 'if (kb_typing() && mem[0x5C3B] & 0x20) rF &= (uint8_t)~0x40;'
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [taps]: wait, where the game starts waiting some frames before its next look at the keys, and read, where it has
+    # looked: a press in between counts however short (spectrum.c keep_taps); cut, the DJNZ that counts those frames: it
+    # ends them
+    for part, code in (('wait', 'taps_wait();'), ('read', 'taps_read();'), ('cut', 'if (taps_now()) rB = 1;')):
+        for a in cfg.get('taps', {}).get(part, []):
+            hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [[pad.type]] at: the game is waiting for a key (spectrum.c pad_type forgets it at each frame)
     for i, t in enumerate(cfg.get('pad', {}).get('type', [])):
         own = t.get('delete')
