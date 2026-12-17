@@ -938,11 +938,12 @@ Window {
             id: walkerItem
             visible: win.wk.x !== undefined
             x: win.wk.x || 0; y: win.wk.y || 0; z: win.wk.z || 0
+            scale: win.wk.zoom || 1; transformOrigin: Item.TopLeft; opacity: win.wk.alpha === undefined ? 1 : win.wk.alpha   // the takeoff's
             width: (win.wi.w || 0) * (win.wi.k || 1); height: (win.wi.h || 0) * (win.wi.k || 1)
             clip: true
             Image {
                 source: win.wi.src
-                smooth: false
+                smooth: win.wi.smooth || false; mipmap: smooth   // a picture bigger than its place (Travel with Trashman's lorry)
                 mirror: win.wk.mirror || false
                 width: (win.wi.n || 1) * walkerItem.width; height: walkerItem.height
                 x: -(win.wk.mirror ? win.wi.n - 1 - (win.wk.frame || 0) : (win.wk.frame || 0)) * walkerItem.width

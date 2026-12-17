@@ -390,6 +390,7 @@ class Backend(QObject):
         if sprite is None:
             return {'src': ''}
         return {'src': f'image://zx/walk/{name}', 'n': sprite.n, 'w': sprite.w, 'h': sprite.h, 'k': sprite.k,
+                'smooth': bool(g['walk'].get('smooth')),
                 'front': self.walker.line, 'propsSrc': f'image://zx/props/{name}' if sprite.props else '',
                 'props': [dict(p, sx=sprite.props[p['prop']][0], sy=sprite.props[p['prop']][1],
                                sw=sprite.props[p['prop']][2], sh=sprite.props[p['prop']][3]) for p in self.walker.placed()]}

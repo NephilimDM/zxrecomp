@@ -1180,6 +1180,34 @@ def wireframe_frames(mem, walk):
     return ons
 
 
+def drawing(on, w, h):
+    """A picture drawn in lines (a loading screen's): its biggest drawing, every pixel joined to the next (the letters
+    of a title near it are not its), and what it encloses, gaps of a pixel or two in its lines closed."""
+    near = [(x, y) for x in (-1, 0, 1) for y in (-1, 0, 1)]
+    grow = lambda s: {(x + dx, y + dy) for x, y in s for dx, dy in near}
+
+    def reach(start, inside, steps):   # all that start touches, step by step, of what inside() accepts
+        got, todo = {start}, [start]
+        while todo:
+            x, y = todo.pop()
+            for dx, dy in steps:
+                p = (x + dx, y + dy)
+                if p not in got and inside(p):
+                    got.add(p)
+                    todo.append(p)
+        return got
+    left, body = set(on), set()
+    while left:
+        part = reach(next(iter(left)), left.__contains__, near)
+        left -= part
+        body = max(body, part, key=len)
+    wall = grow(body)
+    air = reach((-3, -3), lambda p: -3 <= p[0] < w + 3 and -3 <= p[1] < h + 3 and p not in wall,
+                ((1, 0), (-1, 0), (0, 1), (0, -1)))
+    air = grow(air) - body
+    return body, {(x, y) for x in range(w) for y in range(h)} - air - body
+
+
 def write_walk(out_dir, mem, cfg):
     """[walk] in game.toml: the game's character walking right, its frames in order (addresses; the sprite's other
     fields as [icon]'s unless given) -> walk.png, the frames side by side, for Big Picture (it mirrors them to walk
@@ -1195,6 +1223,22 @@ def write_walk(out_dir, mem, cfg):
         ink = bytes(PALETTE[walk.get('ink', 15)]) + b'\xff'
         rgba = b''.join(ink if (x % w, y) in ons[x // w] else b'\0\0\0\0' for y in range(h) for x in range(w * len(frames)))
         put(out_dir, 'walk.png', png(w * len(frames), rgba, h))
+        return
+    if 'outline' in walk:   # [colour, its pixels]: one picture in lines (Travel with Trashman's flying lorry, on its loading
+        # screen): filled with that colour, and an edge of it round its black; another picture there (a snapshot): none
+        w, h = walk['width'] * 8, walk['height']
+        on = sprite_on(mem, walk, walk['frames'][0])
+        body, fill = drawing(on, w, h)
+        if len(body) != walk['outline'][1]:
+            print('note: [walk]: not the picture expected: no character for Big Picture')
+            return
+        ink, paper = (bytes(PALETTE[c]) + b'\xff' for c in (walk.get('ink', 0), walk['outline'][0]))
+        shape = body | fill
+        edge = {(x + dx, y + dy) for x, y in shape for dx in (-1, 0, 1) for dy in (-1, 0, 1)} | fill
+        row = range(w - 1, -1, -1) if walk.get('mirror') else range(w)
+        lines = on & shape   # also those inside that touch no other
+        put(out_dir, 'walk.png', png(w, b''.join(ink if (x, y) in lines else paper if (x, y) in edge else b'\0\0\0\0'
+                                                 for y in range(h) for x in row), h))
         return
     parts = walk.get('parts')   # frames of several sprites each (Knight Lore's Sabreman: legs, then body over them)
     frames = [fr[0][0] for fr in parts] if parts else walk['frames']

@@ -4,7 +4,8 @@ Picture's walk (launcher_bp.py, gone with the Tk launcher), step for step.
 
 On the buttons' line: walking (Willy), flying above it with a bob (fly: Jetman), hopping along it (jump), jumping the
 game's things on it (props: Willy's plants); or behind the page in the corner right of the facts: swimming across
-(swim: the diver), down the diagonals in a zigzag round the game's things (zigzag: Horace, the isometric heroes).
+(swim: the diver), down the diagonals in a zigzag round the game's things (zigzag: Horace, the isometric heroes), or
+taking off from its bottom, up and away (takeoff: Travel with Trashman's lorry, drawn from behind).
 Positions in the Spectrum's pixels: x from the line's left end (on it), else from the window's top left; drawn at k
 window pixels each (whole ones, but fit). Steps at the game's pace (WALK_TIME); the jumps, the flight's bob, the swim
 and the zigzag drawn between them too, at every frame of the window."""
@@ -20,6 +21,8 @@ CORNER = (1560, 90, 1900, 700)   # the corner right of the facts (the user's): t
 WALK_STEP, WALK_TIME, WALK_HIGH, WALK_FIT = 2, 0.075, 56, 62   # the walker: the Spectrum's pixels a frame, seconds a
 # frame, design px tall at most (the room under the shelf's names: 92 under one line, 62 under two) and with fit
 WALK_ROOM = 90   # design px over the line a hop may reach: the room under a name of one line, less 2
+TAKEOFF, AWAY = (1650, 640, 1895, 130), 8   # the takeoff: the drawing's middle from here, towards there (the point it vanishes in), in so
+# many seconds, to a ninth of its size
 WALK_HOP, WALK_JUMP, WALK_LEAP = 12, 36, 18   # frames a hop (jump), one every WALK_JUMP frames; a jump over a prop: as
 # long as Manic Miner's (18 frames)
 
@@ -64,6 +67,7 @@ class Walker:
         self.sprite, self.game, self.mode = None, None, None
         self.x = self.y = 0.0
         self.way, self.k_frame, self.t, self.run, self.hop, self.leap, self.due = 1, 0, 0, 0, None, WALK_LEAP, 0.0
+        self.flown = 0.0   # seconds of the takeoff
         self.prev = (0.0, 0.0)   # the position before the last step (swim, zigzag: drawn gliding to the next)
         self.scale = 1
         self.obstacles = []
@@ -87,10 +91,10 @@ class Walker:
             self.sprite, self.game = None, None
             return
         spec, k, w, h = sprite.spec, sprite.k, sprite.w, sprite.h
-        mode = next((m for m in ('swim', 'zigzag') if spec.get(m)), 'line')
+        mode = next((m for m in ('swim', 'zigzag', 'takeoff') if spec.get(m)), 'line')
         line = mode == 'line'
         if self.game != g['name']:
-            self.k_frame = 0
+            self.k_frame, self.flown = 0, 0.0
             if mode == self.mode and self.sprite is not None:
                 self.x, self.y = self.x * self.scale / k, self.y * self.scale / k
                 if line:
@@ -258,6 +262,8 @@ class Walker:
         if self.sprite is None:
             return None
         sp = self.sprite
+        if self.mode == 'takeoff':
+            return self.takeoff(dt)
         self.due += dt
         length = WALK_TIME * sp.spec.get('slow', 1)
         if self.due > 1:   # the window was held (a game ran): not a run of steps at once
@@ -286,6 +292,17 @@ class Walker:
             x, y = gx * k, gy * k
             z = (gy + h) * k   # its feet: in front of a prop it is lower down than
         return {'frame': frame, 'mirror': self.way < 0, 'x': round(x), 'y': round(y), 'z': z}
+
+    def takeoff(self, dt):
+        """Up and away in the corner: smaller and nearer the point it vanishes in as the distance grows, slowly at first,
+        then a moment without it and again."""
+        self.flown = (self.flown + min(dt, 0.1)) % (AWAY + 1.5)
+        u = min(1, self.flown / AWAY)
+        near, (x0, y0, x1, y1) = 1 / (1 + 8 * u ** 1.6), TAKEOFF
+        k, zoom = self.sprite.k * near, near
+        x, y = x1 + (x0 - x1) * near, y1 + (y0 - y1) * near + 5 * near * math.sin(self.flown * 2.6)
+        return {'frame': 0, 'mirror': False, 'zoom': zoom, 'alpha': max(0, min(1, u / 0.08, (1 - u) / 0.15)), 'z': 0,
+                'x': self.ox + x * self.s - self.sprite.w * k / 2, 'y': self.oy + y * self.s - self.sprite.h * k / 2}
 
     def placed(self):
         """The obstacles where they stand, window pixels: [{x, y, z, prop}] (z: their feet, for the depth)."""
