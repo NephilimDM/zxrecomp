@@ -65,6 +65,8 @@
     { "id": "dizzy", "name": "Dizzy", "args": ["--select", "dizzy"] },
     { "id": "treasureislanddi", "name": "Treasure Island Dizzy", "args": ["--select", "treasureislanddizzy"] },
     { "id": "fantasyworlddizz", "name": "Fantasy World Dizzy", "args": ["--select", "fantasyworlddizzy"] },
-    { "id": "tll", "name": "Tornado Low Level", "args": ["--select", "tll"] }
+    { "id": "tll", "name": "Tornado Low Level", "args": ["--select", "tll"] },
+    { "id": "trashman", "name": "Trashman", "args": ["--select", "trashman"] },
+    { "id": "travelwithtrashm", "name": "Travel with Trashman", "args": ["--select", "travelwithtrashman"] }
   ]
 }

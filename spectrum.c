@@ -673,6 +673,7 @@ enum { PX_KNOWN = 0x10, PX_BG = 0x20, PX_PUNCHED = 0x40, PX_BLIT = 0x80 };   /* 
 #define PX_COVER (PX_BG | PX_PUNCHED)   /* a clear pixel of a copied sprite: paper that hides the [backgrounds] picture */
 #define PX_PAINT (PX_BLIT | PX_PUNCHED)   /* a clear pixel shown in its own colour ([clash.cells]); with PX_BG as paper */
 uint8_t clash_mode, clash_ink, clash_buffer, clash_bits, clash_cover, clash_id, clash_keep;
+const uint8_t *clash_dots;   /* z80.h clash_tiles */
 uint16_t clash_src;
 static uint8_t px_id[192 * 256], id_ink[256];   /* sprite_xor: XOR of the ids per pixel; each id's colour */
 static uint8_t px_cov[192 * 256];   /* [clash] solid: XOR of the ids whose cover (silhouette) holds each pixel */
@@ -785,9 +786,10 @@ void screen_write(uint16_t a, uint8_t v) {
             int own = clash_ink != 0xFF && ((clash_ink >> 3) & 7) == (cell_paper[c] & 7);
             for (int i = 0; i < 8; i++, p++)
                 if (clash_cover & (0x80 >> i)) {
-                    px[p] = own && (clash_bits & v & (0x80 >> i)) ? (uint8_t)(PX_KNOWN | PX_BLIT | ink_of(clash_ink)) : 0;
+                    px[p] = own && (clash_bits & v & (0x80 >> i)) ? (uint8_t)(PX_KNOWN | PX_BLIT | ink_of(clash_dots ? clash_dots[i] : clash_ink)) : 0;
                     px_batch[p] = 0;
                 }
+            clash_dots = NULL;
             return;
         }
         if (clash_mode == 8) {   /* scroll: the screen copied onto itself (clash_src), its pixels' colours with it */

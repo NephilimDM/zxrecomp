@@ -15,10 +15,10 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
 - Painted backgrounds behind the play area (in Elite a planet of its own for every system), and music on a synth instead of the beeper (in the games that have them)
 - The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
-- Stereo: the sounds from where they happen on the screen, on the beeper too (in 30 games), and the synth's voices and drums spread left and right (off at first)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 32 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 38 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
-- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 21 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 40 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
+- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 23 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
 ## Supported games
@@ -61,6 +61,8 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - The Trap Door (Piranha, 1986)
 - The Way of the Exploding Fist (Melbourne House, 1985)
 - Tornado Low Level (Vortex Software, 1984)
+- Trashman (New Generation Software, 1984)
+- Travel with Trashman (New Generation Software, 1984)
 - Treasure Island Dizzy (Code Masters, 1988)
 - Underwurlde (Ultimate Play the Game, 1984)
 - Zombie Zombie (Quicksilva, 1984)

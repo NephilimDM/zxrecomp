@@ -237,6 +237,22 @@ static inline uint8_t clash_voted(uint8_t id) {
     for (int i = 0; i < 16; i++) if (clash_votes[id][i] > clash_votes[id][best]) best = i;
     return (uint8_t)((best & 7) | (best & 8 ? 0x40 : 0));
 }
+/* [clash.keep] in a game that puts each cell together in a buffer, its tiles one over the other, and gives it one colour (Travel
+   with Trashman): clash_tile as a tile (8 bytes at a, attr its own colour) goes in, the front one first; clash_tiles(row) for
+   the copy to the screen's [clash.sprite_bits]: the pixels of that row, each with its tile's ink (clash_dots);
+   clash_tiles_none when the cell is done */
+extern const uint8_t *clash_dots;   /* spectrum.c: the 8 pixels' own inks for the next sprite_bits store on the screen; NULL: clash_ink */
+static uint8_t clash_cell[8][9];    /* a row's inks, then its pixels */
+static inline uint8_t clash_tile(uint16_t a, uint8_t attr) {
+    for (int y = 0; y < 8; y++) {
+        uint8_t b = mem[(uint16_t)(a + y)] & (uint8_t)~clash_cell[y][8];
+        for (int x = 0; x < 8; x++) if (b & 0x80 >> x) clash_cell[y][x] = attr;
+        clash_cell[y][8] |= b;
+    }
+    return 0;
+}
+static inline uint8_t clash_tiles(int y) { clash_dots = clash_cell[y & 7]; return clash_cell[y & 7][8]; }
+static inline uint8_t clash_tiles_none(void) { for (int y = 0; y < 8; y++) clash_cell[y][8] = 0; return 0; }
 #define EX(a, b) do { uint16_t t_ = (a); (a) = (b); (b) = t_; } while (0)
 
 #ifdef TRACE

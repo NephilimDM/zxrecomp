@@ -45,7 +45,7 @@ How to use
    a game or a video plays; off at first when your games have Batocera's videos), the games
    folder, "Build every game again" (after updating ZX
    Recomp, so that every built game gets its fixes), About, and the way out to the desktop.
-   21 games keep their record (high score or table of names) from one session to the next, in
+   23 games keep their record (high score or table of names) from one session to the next, in
    <Title>.hiscore next to the game; not when a cheat has been on.
 5. The built games are all in the Games folder, Games\<Title>.exe, and also run on their own;
    next to each one its own files, named after it: <Title>.zxbg (the backgrounds), <Title>.ini
@@ -172,6 +172,12 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Tornado Low Level (Vortex Software, 1984): "T.L.L. (1984)(Vortex)[aka Tornado Low Level]" as
   .tzx ([a3] in older TOSEC sets; = "T.L.L. - Tornado Low Level (Europe)"), .tap or .z80, also
   its [a] and [a2] .z80 (not the .sna release nor the other [a] dumps: their code differs)
+- Trashman (New Generation Software, 1984): "Trashman (1984)(New Generation)" as .tzx (= "Trashman
+  (Europe)") or .z80, also its [a] and [a2] dumps, the Spanish Microbyte re-release ("Basurero") and
+  the [h Taktsoft] .tap (not the main .tap nor the French version: their code differs)
+- Travel with Trashman (New Generation Software, 1984): "Travel with Trashman (1984)(New Generation)"
+  as .tzx or .tap, also its [a] .tzx (= "Travel with Trashman (Europe)") and .z80 and the [h Vito
+  Bianco] .tap (not the main .z80, the [b] .tzx nor the Timex version)
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -200,16 +206,16 @@ In the games
   Esc or B back to the menu)
 - F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on)
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
-  Egg's tunes, the first two Dizzy games' title tunes and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
+  Egg's tunes, the first two Dizzy games' title tunes, Travel with Trashman's tune and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
 - IK+'s music and sounds on the 128K's AY chip, as on a 128K or a 48K with an AY interface (a plain
   48K plays nothing)
 - Treasure Island Dizzy's and Fantasy World Dizzy's 128K music on the AY chip: the menu's Music
   (or F7) goes Beeper, Synth (Treasure Island Dizzy's title tune) and AY; with AY the game plays
   its music as on a 128K. Turned to AY during a game, the music starts with its next tune
-- Stereo (off at first, in the menu or the launcher's options; 34 games): the sounds from
+- Stereo (off at first, in the menu or the launcher's options; 36 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 30 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 32 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
@@ -455,6 +461,19 @@ and sweeps the wings, M the map, Z and P together abort the mission. Controller:
 dives, back climbs, left/right turn, A takes off and sweeps the wings, X the map, START = 3.
 F4: painted water with moving waves under the landscape (the sea, the rivers and the lakes).
 Rumble: a Tornado lost, a target destroyed.
+Trashman: 1 keyboard (cursor keys 5 6 7 8, 0 fire), 2 Kempston joystick, 3 Interface 2, 4 cursor
+joystick; then the name: up and down choose a letter, fire takes it (SPACE goes back to the menu), and
+one player or two. Walk into a bin to lift it, to the back of the lorry to empty it, and back to its
+house; fire answers who calls you in. Controller: START = 2, the stick walks and chooses the letters, A or right trigger fire,
+LT back to the menu. F3: the trashman, the dog and the bike white in front of the hedges, the houses and
+the lorry. F4: the road's asphalt. Stereo: the sounds from where he is. Rumble: run over, bitten by
+the dog, hit by the bike, out of time.
+Travel with Trashman: 1 your own keys, 2 Kempston joystick, 3 Interface 2, 4 cursor keys (5 6 7 8, 0
+fire); the name as in Trashman. Up and down choose a flight or the job offered, fire takes it; SPACE
+goes back to the menu. Controller: START = 2, the stick walks and chooses, A or right trigger fire, LT back to the
+menu. F3: the people each in their own colour. F4: the ground of each of the thirteen cities (the
+bullring's sand, the lagoon of Samoa, a wet street of Hong Kong...) and the map's sea. F7: the tune on a synth.
+Stereo: the sounds from where he is. Rumble: the bull, the police in Moscow.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
