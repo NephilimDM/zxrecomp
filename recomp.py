@@ -961,6 +961,17 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # screen; with them the picture wraps both ways and scroll is not used. wrap_y: y wraps too (not with move_at)
            f'const int game_bg_moves = {int(bool(bg.get("move_at")))};',
            f'const int game_bg_wrap_y = {int(bool(bg.get("wrap_y") or bg.get("move_at")))};',
+           # [backgrounds.sky]: twinkle = how many of the stars in the picture twinkle; shooting = [a, b]: a shooting star
+           # every a to b seconds, where the picture's sky is dark (Jetpac)
+           f'const int game_bg_sky[7] = {{{", ".join(map(str, sky_of(bg)))}}};',
+           # [[backgrounds.lamp]], beam, traffic: lights of the scene in the picture (Saboteur's lighthouse)
+           'const BgLife game_bg_life[] = {' + (', '.join(f'{{{k}, {t}, {{{", ".join(f"{float(x)}f" for x in v)}}}}}' for k, t, v in life_of(bg)) or '{0}') + '};',
+           f'const int game_bg_life_n = {len(life_of(bg))};',
+           # breath = { x, y, when (C expressions: a screen pixel, and whether), every }: bubbles rising from there (Scuba
+           # Dive's diver)
+           f'const float game_bg_breath_every = {float(bg.get("breath", {}).get("every", 0))}f;',
+           'int game_bg_breath(int *x, int *y) { ' + ((lambda b: f'if (!({b.get("when", "1")})) return 0; *x = (int)({b["x"]}); *y = (int)({b["y"]}); return 1;')(bg['breath'])
+                                                      if 'breath' in bg else '(void)x; (void)y; return 0;') + ' }',
            # [[backgrounds.hole]]: while when holds, the paper of these runs of pixels hides the picture
            # (1), or with from = [dx, dy] shows the picture's part that far away instead, also where fill does not
            # reach (2), or with show = true shows it even where fill does not reach (3), or with through = [inks]
@@ -1544,6 +1555,41 @@ def bg_hole_c(i, h):
             f'    if (y >= {y0} && y <= {y1} && ({h.get("when", "1")}))\n'
             f'        for (int i = r{i}[y - {y0}]; i < r{i}[y - {y0} + 1]; i++)\n'
             f'            if (x >= h{i}[i][1] && x < h{i}[i][2]) {found}')
+
+
+def sky_of(bg):
+    """[backgrounds.sky] as spectrum.c's game_bg_sky: stars that twinkle, seconds from and to between shooting stars, how
+    light the sky may be, the pictures (bits) with all this, the rows a star falls to."""
+    sky = bg.get('sky', {})
+    first, last = sky.get('shooting', [0, 0])
+    if not 0 <= first <= last or last and not first:
+        sys.exit(f'[backgrounds.sky] shooting: {sky["shooting"]}: two numbers of seconds, the smaller first')
+    return (int(sky.get('twinkle', 0)), int(first), int(last), int(sky.get('dark', 22)),
+            sum(1 << p for p in sky.get('pictures', range(31))), *map(int, sky.get('impact', [0, 0])))
+
+
+TINTS = ['white', 'yellow', 'red', 'green', 'dark']   # video.c's video_tint
+TRAFFIC = ['helicopter', 'ship', 'satellite', 'birds']
+
+
+def life_of(bg):
+    """The lights of [backgrounds] as spectrum.c's BgLife: (kind, tint, six numbers) each."""
+    def tint(d, usual):
+        if d.get('colour', usual) not in TINTS:
+            sys.exit(f'[[backgrounds.*]] colour: {d["colour"]!r}: one of {", ".join(TINTS)}')
+        return TINTS.index(d.get('colour', usual))
+    out = [(0, tint(d, 'red'), (d['x'], d['y'], d.get('radius', 1.6), d.get('every', 1.6), d.get('on', 0.4), d.get('after', 0))) for d in bg.get('lamp', [])]
+    for d in bg.get('beam', []):   # a lighthouse's turns all round, raised by tilt degrees; with from, to (degrees, 0 right, 90 up) it swings
+        out.append((2 if 'from' in d else 1, tint(d, 'yellow'), (d['x'], d['y'], d['length'], d['every'], d.get('from', d.get('tilt', 0)), d.get('to', 0))))
+    for d in bg.get('traffic', []):
+        if d['kind'] not in TRAFFIC:
+            sys.exit(f'[[backgrounds.traffic]] kind: {d["kind"]!r}: one of {", ".join(TRAFFIC)}')
+        out.append((3 + TRAFFIC.index(d['kind']), tint(d, 'dark'), (*d['y'], *d['every'], d['speed'], d.get('count', 0))))
+    # under water (Scuba Dive): sunbeams swaying from the surface, its glints, specks drifting in the window
+    out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'])) for d in bg.get('ray', [])]
+    out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0)) for d in bg.get('glints', [])]
+    out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0))] if 'motes' in bg else []
+    return out
 
 
 def bg_picture_size(bg):

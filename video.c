@@ -113,7 +113,10 @@ static GLuint tex, out_tex, out_fbo, bg_tex, bz_tex;
 static int bz_w, bz_h, bz_x0, bz_y0, bz_x1, bz_y1, bz_show;   /* the bezel: its size, its window, shown now */
 static int tex_w, tex_h, out_w, out_h, count, cur, gl_version, ra_ok;
 static const uint32_t *bg_loaded;   /* image in bg_tex */
-static GLuint disc_tex[VIDEO_DISCS];
+static GLuint disc_tex[VIDEO_DISCS], spark_tex;
+#define SPARK 16        /* spark_tex: a soft point of so many pixels a side, SPARK_LEVELS of them from dim to bright in a row, a row a tint */
+#define SPARK_LEVELS 64
+const unsigned char video_tint[VIDEO_TINTS][3] = { {232, 242, 255}, {255, 214, 138}, {255, 64, 44}, {96, 255, 120}, {44, 32, 50} };
 static VideoDisc disc_loaded[VIDEO_DISCS];   /* the picture in each */
 static VideoBackground bg;          /* bg.img NULL: none */
 static Shader *list;
@@ -303,11 +306,16 @@ static void draw_glsl(const Shader *s, unsigned frame, int vw, int vh, int tex_w
     draw_glsl_uv(s, frame, vw, vh, tex_w, tex_h, uv);
 }
 /* the same with each corner's texture coordinates (bottom left, bottom right, top left, top right): a turned window */
+static void draw_glsl_n(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, GLenum mode, int n, const GLfloat *vtx, const GLfloat *tcd);
 static void draw_glsl_uv(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, const float uv[8]) {
-    static const GLfloat mvp[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1 };   /* ortho 0..1 */
     static const GLfloat vtx[16] = { 0, 0, 0, 1, 1, 0, 0, 1, 0, 1, 0, 1, 1, 1, 0, 1 };
     const GLfloat tcd[16] = { uv[0], uv[1], 0, 0, uv[2], uv[3], 0, 0, uv[4], uv[5], 0, 0, uv[6], uv[7], 0, 0 };
-    static const GLfloat col[16] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    draw_glsl_n(s, frame, vw, vh, tex_w, tex_h, GL_TRIANGLE_STRIP, 4, vtx, tcd);
+}
+static void draw_glsl_n(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, GLenum mode, int n, const GLfloat *vtx, const GLfloat *tcd) {
+    static const GLfloat mvp[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1 };   /* ortho 0..1 */
+    static GLfloat col[6 * VIDEO_SPARKS * 4];   /* n at most 6 * VIDEO_SPARKS */
+    if (!col[0]) for (int i = 0; i < (int)(sizeof col / sizeof *col); i++) col[i] = 1;
     static const char *const attr[3] = { "VertexCoord", "TexCoord", "COLOR" };
     const GLfloat *data[3] = { vtx, tcd, col };
     GLuint p = s->prog;
@@ -330,7 +338,7 @@ static void draw_glsl_uv(const Shader *s, unsigned frame, int vw, int vh, int te
             glEnableVertexAttribArray(loc[i]);
             glVertexAttribPointer(loc[i], 4, GL_FLOAT, GL_FALSE, 0, data[i]);
         }
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDrawArrays(mode, 0, n);
     for (int i = 0; i < 3; i++)
         if (loc[i] >= 0) glDisableVertexAttribArray(loc[i]);
 }
@@ -556,6 +564,22 @@ static int ready(Shader *s) {   /* compile on first use */
     fprintf(stderr, "%s: %s\n", s->name, errlog);
     return 0;
 }
+static void spark_texture(void) {   /* premultiplied; alpha 0: added to what is there (GL_ONE, GL_ONE_MINUS_SRC_ALPHA) */
+    static uint32_t img[SPARK * VIDEO_TINTS * SPARK * SPARK_LEVELS];
+    for (int y = 0; y < SPARK * VIDEO_TINTS; y++)
+        for (int x = 0; x < SPARK * SPARK_LEVELS; x++) {
+            const unsigned char *t = video_tint[y / SPARK];
+            float dx = (x % SPARK + .5f) / SPARK * 2 - 1, dy = (y % SPARK + .5f) / SPARK * 2 - 1, d = dx * dx + dy * dy, v = d < 1 ? (1 - d) * (1 - d) : 0;
+            int c = (int)(v * 255 * (x / SPARK + 1) / SPARK_LEVELS + .5f);
+            img[y * SPARK * SPARK_LEVELS + x] = (y / SPARK == VIDEO_DARK ? (uint32_t)c << 24 : 0) | (uint32_t)(c * t[0] / 255) << 16 | (uint32_t)(c * t[1] / 255) << 8 | (uint32_t)(c * t[2] / 255);
+        }
+    glGenTextures(1, &spark_tex);
+    glBindTexture(GL_TEXTURE_2D, spark_tex);
+    glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, SPARK * SPARK_LEVELS, SPARK * VIDEO_TINTS, 0, GL_BGRA, GL_UNSIGNED_BYTE, img);
+}
 void video_background(const VideoBackground *b) {
     bg.img = NULL;
     if (!b || !b->img) return;
@@ -580,7 +604,29 @@ void video_background(const VideoBackground *b) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, d->size, d->size, 0, GL_BGRA, GL_UNSIGNED_BYTE, d->img);
         disc_loaded[i] = *d;
     }
+    if (bg.sparks && !spark_tex) spark_texture();
     glBindTexture(GL_TEXTURE_2D, tex);
+}
+static void draw_sparks(unsigned frame) {   /* all in one go, over the whole frame's viewport */
+    static GLfloat vtx[6 * VIDEO_SPARKS * 4], tcd[6 * VIDEO_SPARKS * 4];
+    static const unsigned char corner[6][2] = { {0,0}, {1,0}, {0,1}, {0,1}, {1,0}, {1,1} };
+    int w = SPARK * SPARK_LEVELS, h = SPARK * VIDEO_TINTS;
+    for (int i = 0; i < bg.sparks; i++) {
+        const VideoSpark *k = &bg.spark[i];
+        int level = (int)(k->light * SPARK_LEVELS);
+        if (level >= SPARK_LEVELS) level = SPARK_LEVELS - 1;
+        for (int c = 0; c < 6; c++) {
+            GLfloat *p = vtx + (i * 6 + c) * 4, *t = tcd + (i * 6 + c) * 4;
+            p[0] = (k->x + (corner[c][0] ? k->r : -k->r)) / tex_w;
+            p[1] = 1 - (k->y + (corner[c][1] ? k->r : -k->r)) / tex_h;
+            t[0] = (float)(level + corner[c][0]) / SPARK_LEVELS;
+            t[1] = (float)(k->tint + corner[c][1]) / VIDEO_TINTS;
+            p[2] = t[2] = t[3] = 0;
+            p[3] = 1;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, spark_tex);
+    draw_glsl_n(&list[0], frame, w, h, w, h, GL_TRIANGLES, bg.sparks * 6, vtx, tcd);   /* its own size as the window's: smoothed */
 }
 int video_background_hires(void) { return !list[cur].slang || list[cur].failed; }   /* a failed one falls back to Pixel */
 int video_bezel(const uint32_t *img, int w, int h) {
@@ -698,6 +744,10 @@ void video_present(const uint32_t *pix, unsigned frame) {
             for (int i = 0; i < bg.discs; i++) {   /* its own size as the window's: the Pixel shader smooths it */
                 glBindTexture(GL_TEXTURE_2D, disc_tex[i]);
                 draw_glsl_uv(&list[0], frame, bg.disc[i].size, bg.disc[i].size, bg.disc[i].size, bg.disc[i].size, bg.disc[i].uv);
+            }
+            if (bg.sparks) {
+                glViewport(x0, y0, vw, vh);
+                draw_sparks(frame);
             }
             glBindTexture(GL_TEXTURE_2D, tex);
         }

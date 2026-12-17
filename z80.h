@@ -85,6 +85,13 @@ void bg_solid_line(int x0, int y0, int x1, int y1);   /* one of its lines, scree
 void bg_row_shown(int addr);                /* a row of the game's picture goes to the screen at addr */
 void bg_move(double turn, double dx, double dy);   /* move_at: turn radians round the area's centre, slide dx, dy screen pixels */
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
+extern const int game_bg_sky[7];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
+    seconds (0: none); how light the sky may be there (0-255); the pictures with it (bits); the rows it falls to, with a flash (0: it burns out) */
+typedef struct { unsigned char kind, tint; float v[6]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes (recomp.py life_of, spectrum.c) */
+extern const BgLife game_bg_life[];
+extern const int game_bg_life_n;
+extern const float game_bg_breath_every;    /* [backgrounds] breath: bubbles every so many seconds (0: none) */
+int game_bg_breath(int *x, int *y);          /* from this screen pixel, now (0: none) */
 int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,
                                                        2 it shows the picture's pixel dx, dy away instead, 0 neither */
 extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */

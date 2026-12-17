@@ -16,6 +16,7 @@ typedef unsigned char GLboolean, GLubyte;
 typedef void GLvoid;
 #define GL_FALSE 0
 #define GL_ONE 1
+#define GL_TRIANGLES 0x0004
 #define GL_TRIANGLE_STRIP 0x0005
 #define GL_SRC_ALPHA 0x0302
 #define GL_ONE_MINUS_SRC_ALPHA 0x0303

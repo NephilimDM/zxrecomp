@@ -16,10 +16,18 @@ typedef struct { short x, y, w, dx, dy; } VideoPatch;
 #define VIDEO_DISCS 2
 typedef struct { const uint32_t *img; int size; unsigned stamp; float uv[8]; } VideoDisc;   /* a square picture over the
     background (premultiplied, nothing at its edges), uv as turned's; img and stamp tell its pixels from another's */
+#define VIDEO_SPARKS 512
+#define VIDEO_TINTS 5
+#define VIDEO_DARK 4      /* this tint covers what is behind instead of adding light: a bird against the sky */
+typedef struct { float x, y, r, light; int tint; } VideoSpark;   /* a soft point of light added to the background: its middle in
+    frame pixels, its radius, 0-1 how bright, its colour: 0 white, 1 a lamp's yellow, 2 red, 3 green, or
+    VIDEO_DARK ([backgrounds.sky]) */
+extern const unsigned char video_tint[VIDEO_TINTS][3];
 typedef struct { const uint32_t *img; int img_w, img_h, wrap_x; float u0, v0, u1, v1; int x, y, w, h;
                  int patches; VideoPatch patch[VIDEO_PATCHES];
                  int wrap_y, turned; float uv[8];
-                 int discs; VideoDisc disc[VIDEO_DISCS]; } VideoBackground;   /* turned: uv, the window's corners (bottom left,
+                 int discs; VideoDisc disc[VIDEO_DISCS];
+                 int sparks; VideoSpark spark[VIDEO_SPARKS]; } VideoBackground;   /* turned: uv, the window's corners (bottom left,
                                                                           bottom right, top left, top right), instead of u0-v1 */
 void video_background(const VideoBackground *bg);
 int video_background_hires(void);   /* 1: the current shader draws it; 0: put it in the frame yourself */

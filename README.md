@@ -13,7 +13,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - The real 48K's timing, the screen's memory contention included: the games run and slow down as on the original,
   and the border's colour changes show where the beam was (stripes and flashes)
 - Colour clash fix: the sprites keep their own colours (in the games that have one)
-- Painted backgrounds behind the play area (in Elite a planet of its own for every system), and music on a synth instead of the beeper (in the games that have them)
+- Painted backgrounds behind the play area (in Elite a planet of its own for every system; in nine games the scene lives: stars that twinkle and fall, a lighthouse, searchlights, birds, the diver's bubbles), and music on a synth instead of the beeper (in the games that have them)
 - The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
 - Stereo: the sounds from where they happen on the screen, on the beeper too (in 32 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader

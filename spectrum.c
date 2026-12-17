@@ -20,6 +20,7 @@ void *__dso_handle = &__dso_handle;   /* glibc's atexit names it; gcc's crtbegin
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
 #include "z80.h"
 #include "video.h"
 #include "sdlx.h"
@@ -1287,6 +1288,326 @@ static void load_backgrounds(void) {
     }
     free(d);
 }
+/* ---- [backgrounds.sky] and the lights of a picture's scene (the user, 2026-12-17: "far passare stelle cadenti in JetPac", then
+ * "cerca anche cose in piu' tipiche di ogni gioco") ----
+ * Some of the stars drawn in the picture twinkle, now and then a shooting star crosses its dark part (or falls to the ground:
+ * the moon has no air); lamps blink, a lighthouse turns, searchlights swing, a helicopter passes. All soft points
+ * of light added behind the game, faint enough that nobody takes one for a thing of the game's. Nothing of the game is read or
+ * written. frame_no drives them (a pause stops them); their own random numbers, fixed in test runs */
+#define TWINKLES 96
+#define TRAFFICS 4
+static struct { float x, y; int period, phase; } twinkle[TWINKLES];   /* picture pixels (Spectrum's); frames */
+static struct { float x, y, dx; unsigned from, next; int on; } traffic[TRAFFICS];
+static int twinkle_n, sky_pic = -1, shoot_len;                        /* shoot_len: frames the star lasts, 0 none now */
+static unsigned shoot_from, shoot_next, sky_last;
+static float shoot_x, shoot_y, shoot_dx, shoot_dy;                    /* where it starts; pixels a frame */
+static uint32_t sky_seed;
+static VideoSpark *spark_out;                                         /* this frame's, in frame pixels */
+static int spark_n;
+static int sky_rand(int n) {
+    if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)time(NULL) | 1;
+    sky_seed ^= sky_seed << 13; sky_seed ^= sky_seed >> 17; sky_seed ^= sky_seed << 5;
+    return (int)(sky_seed % (unsigned)n);
+}
+/* a light at p: x, y in the picture, radius, 0-1 (an array: TinyCC, as noise3) */
+static void spark(const float *p, int tint) {
+    float x = p[0] - bg_x, y = p[1] - bg_y, r = p[2];
+    int w = game_bg_size[0];
+    if (w > game_bg_area[2]) {   /* it wraps round: the turn nearest the window */
+        while (x < -w / 2) x += w;
+        while (x >= w / 2 + game_bg_area[2]) x -= w;
+    }
+    if (spark_n >= VIDEO_SPARKS || p[3] < .012f || x < -r || y < -r || x > game_bg_area[2] + r || y > game_bg_area[3] + r) return;
+    spark_out[spark_n].x = x + game_bg_area[0] + BORDER;
+    spark_out[spark_n].y = y + game_bg_area[1] + BORDER;
+    spark_out[spark_n].r = r;
+    spark_out[spark_n].light = p[3];
+    spark_out[spark_n++].tint = tint;
+}
+static int sky_light(const Background *b, int x, int y) {   /* 0-255; outside the picture: light */
+    uint32_t c;
+    if (game_bg_size[0] > game_bg_area[2]) x = (x % game_bg_size[0] + game_bg_size[0]) % game_bg_size[0];
+    if (x < 0 || y < 0 || x >= game_bg_size[0] || y >= game_bg_size[1]) return 255;
+    c = b->small[y * game_bg_size[0] + x];
+    return (int)((c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255)) / 10;
+}
+static int sky_dark(const Background *b, int x, int y) {    /* dark there, but for a lone star */
+    int least = 255;
+    for (int k = 0; k < 9; k++) {
+        int v = sky_light(b, x + (k % 3 - 1) * 2, y + (k / 3 - 1) * 2);
+        if (v < least) least = v;
+    }
+    return least < game_bg_sky[3];
+}
+static void sky_stars(const Background *b) {   /* which of the picture's stars twinkle: small, with the dark all round */
+    static const signed char ring[8][2] = { {3,0}, {-3,0}, {0,3}, {0,-3}, {2,2}, {-2,2}, {2,-2}, {-2,-2} };
+    static struct { short x, y; } found[1024];
+    int want = game_bg_sky[0] < TWINKLES ? game_bg_sky[0] : TWINKLES, dark = game_bg_sky[3], n = 0, bright;
+    twinkle_n = 0;
+    for (int faint = 0; faint < 2; faint++) {               /* the faint ones after the bright, for want of others */
+        for (int y = 3; y < game_bg_size[1] - 3; y++)
+            for (int x = 3; x < game_bg_size[0] - 3 && n < 1024; x++) {
+                int v = sky_light(b, x, y), ok = faint ? v > dark - 4 && v <= dark + 12 : v > dark + 12;
+                for (int k = 0; k < 9 && ok; k++) ok = sky_light(b, x + k % 3 - 1, y + k / 3 - 1) <= v;
+                for (int k = 0; k < 8 && ok; k++) ok = sky_light(b, x + ring[k][0], y + ring[k][1]) < (v < dark + 8 ? v - 8 : dark);
+                if (ok) { found[n].x = (short)x; found[n++].y = (short)y; }
+            }
+        if (!faint) bright = n;
+    }
+    for (int tries = 0; n && tries < 6000 && twinkle_n < want; tries++) {
+        int i = bright && tries < 3000 ? sky_rand(bright) : sky_rand(n), x = found[i].x, y = found[i].y, seen = 0, ok = 1;
+        for (int k = 0; k < twinkle_n && ok; k++) {
+            float dx = twinkle[k].x - x, dy = twinkle[k].y - y;
+            ok = dx * dx + dy * dy > 144;
+        }
+        if (!ok) continue;
+        for (int j = 0; j < b->h / game_bg_size[1]; j++)       /* its brightest pixel in the large picture */
+            for (int k = 0; k < b->w / game_bg_size[0]; k++) {
+                int px = x * b->w / game_bg_size[0] + k, py = y * b->h / game_bg_size[1] + j, v = (int)(b->img[py * b->w + px] >> 8 & 255);
+                if (v < seen) continue;
+                seen = v;
+                twinkle[twinkle_n].x = (px + .5f) * game_bg_size[0] / b->w;
+                twinkle[twinkle_n].y = (py + .5f) * game_bg_size[1] / b->h;
+            }
+        twinkle[twinkle_n].period = 170 + sky_rand(280);
+        twinkle[twinkle_n++].phase = sky_rand(450);
+    }
+}
+static void sky_shoot(const Background *b) {   /* a path for the next one: all of it in the dark, from the upper half */
+    for (int tries = 0; tries < 200; tries++) {
+        int len = 34 + sky_rand(16), left = sky_rand(2), ok = 1, dark;
+        float slope = (22 + sky_rand(48)) * .01f, speed = 1.9f + sky_rand(80) * .01f;
+        shoot_y = (float)(4 + sky_rand(game_bg_area[3] * 45 / 100)) + bg_y;
+        if (game_bg_sky[6]) {    /* to the ground */
+            slope += .55f;
+            speed *= 1.15f;
+            len = (int)((game_bg_sky[5] + sky_rand(game_bg_sky[6] - game_bg_sky[5] + 1) - shoot_y) / (speed * slope));
+        }
+        shoot_dx = left ? -speed : speed;
+        shoot_dy = speed * slope;
+        shoot_x = (float)(game_bg_area[2] * (left ? 35 + sky_rand(60) : 5 + sky_rand(60)) / 100) + bg_x;
+        dark = game_bg_sky[6] ? len * 6 / 10 : len;      /* the hills are light: only the sky's part must be dark */
+        for (int i = 0; i <= dark && ok; i++) ok = sky_dark(b, (int)(shoot_x + shoot_dx * i), (int)(shoot_y + shoot_dy * i));
+        if (game_bg_sky[6]) {   /* it must be seen to land */
+            float end = shoot_x + shoot_dx * len - bg_x;
+            ok = ok && end > 14 && end < game_bg_area[2] - 14;
+        }
+        if (!ok || len < 12) continue;
+        shoot_len = len;
+        shoot_from = frame_no;
+        return;
+    }
+}
+static void sky_star(void) {   /* the shooting star now; after its end on the ground, the flash and some dust */
+    float t = (float)(frame_no - shoot_from), e, step = (float)sqrt(shoot_dx * shoot_dx + shoot_dy * shoot_dy), back;
+    if (t > shoot_len) {
+        float a = t - shoot_len, x = shoot_x + shoot_dx * shoot_len, y = shoot_y + shoot_dy * shoot_len;
+        float f = a < 14 ? 1 - a / 14 : 0, d = a / 60;
+        if (!game_bg_sky[6]) return;
+        spark((float[4]){ x, y, 2.6f + a * .3f, f }, 0);
+        spark((float[4]){ x, y, 6 + a * .9f, f * .35f }, 0);
+        for (int i = 0; i < 12 && d < 1; i++) {       /* thrown up and falling back, slowly: a sixth of the Earth's pull */
+            float vx = (hash3(i, (int)shoot_from, 1, 5) - .5f) * .5f, vy = .1f + hash3(i, (int)shoot_from, 2, 5) * .26f, up = vy * a - .005f * a * a;
+            if (up > 0) spark((float[4]){ x + vx * a, y - up, .9f, (1 - d) * .45f }, 0);
+        }
+        return;
+    }
+    e = game_bg_sky[6] ? (t < 8 ? t / 8 : 1) : (float)sin(t * 3.14159f / shoot_len);
+    back = t * step < 30 ? t * step : 30;      /* the tail, pixels: never from before its start */
+    if (game_bg_sky[6] && back > 12) back = 12;
+    for (int i = 0; i < 48; i++) {
+        float f = i / 47.0f, d = t - back * f / step, faded = (1 - f) * (1 - f) * .5f;
+        spark((float[4]){ shoot_x + shoot_dx * d, shoot_y + shoot_dy * d, i ? 1.0f - f * .55f : 1.9f, e * (i ? faded : .6f) }, 0);
+    }
+}
+static void life_beam(const float *v, int kind, int tint) {   /* a cone of light from v[0], v[1]: wider and fainter further on */
+    float a = (float)frame_no * 6.28319f / (v[3] * 50), across = 1, dx, dy = 0, bright = .19f, d = 2;
+    if (kind == 1) {        /* a lighthouse: turning all round, seen from the side; towards us a flash */
+        float us = (float)sin(a);
+        dx = (float)cos(a);
+        across = dx < 0 ? -dx : dx;
+        dy = -across * (float)tan(v[4] * .0174533f);     /* raised a little: it rakes the sky */
+        if (us > 0) {
+            float f = us * us * us * us;
+            f *= f * f;
+            spark((float[4]){ v[0], v[1], 3 + f * 6, f * .7f }, tint);
+            spark((float[4]){ v[0], v[1], 2 + f * 22, f * .14f }, tint);
+        } else bright *= 1 + us * .45f;      /* away from us: a little fainter */
+    } else {                /* a searchlight: to and fro */
+        float s = (v[4] + v[5]) * .5f + (v[5] - v[4]) * .5f * (float)sin(a);
+        dx = (float)cos(s * .0174533f);
+        dy = -(float)sin(s * .0174533f);
+        spark((float[4]){ v[0], v[1], 2.4f, .7f }, tint);
+    }
+    while (d < v[2]) {
+        float r = 1 + d * .085f, f = 1 - d / v[2];
+        spark((float[4]){ v[0] + dx * d, v[1] + dy * d, r, bright * f * (.08f + .92f * across) }, tint);   /* end on, its points come together */
+        d += r * .55f;
+    }
+}
+static void life_birds(const float *p, int count, unsigned seed, int tint) {   /* p: the first one's place, its frames so far, 1 to the right, -1 to the left */
+    float dir = p[3], t = p[2], up = (float)sin(t * .021f) > .35f ? .22f : (float)sin(t * .38f);     /* all together (the user: "tutti all'unisono"); now and then the wings held still */
+    for (int i = 0; i < count; i++) {
+        float a = hash3(i, (int)seed, 1, 41), b = hash3(i, (int)seed, 2, 41);
+        float back = ((i + 1) / 2) * (7.5f + a * 3), side = (i & 1 ? 1 : -1) * ((i + 1) / 2) * (2.5f + b * 1.0f);   /* one behind the other, on two lines */
+        float x = p[0] - dir * back, y = p[1] + side + (float)sin(t * .012f) * 2.5f, span = 3.1f + a * 1.1f;
+        for (int k = 0; k < 4; k++) spark((float[4]){ x + dir * (k - 1.6f) * .55f, y, .95f, tint == VIDEO_DARK ? .8f : .42f }, tint);
+        for (int s = -1; s < 2; s += 2)                                     /* a wing: out from the body, its tip behind */
+            for (int k = 1; k <= 8; k++) {
+                float f = k / 8.0f, rise = (1.5f * f - .75f * f * f) * up, droop = f * f * .22f;
+                spark((float[4]){ x + s * span * f * (1 - .18f * (up < 0 ? -up : up)) - dir * f * f * .9f, y - (rise - droop) * span * .85f, .9f - f * .35f, tint == VIDEO_DARK ? .8f : .42f }, tint);
+            }
+    }
+}
+static void life_traffic(int n, const float *v, int kind, int tint, int tick) {   /* v: rows from, to; seconds from, to; pixels a second; birds */
+    float t, x, y, w = (float)game_bg_area[2];
+    int blink;
+    if (tick) {
+        if (!traffic[n].next || traffic[n].next > frame_no + (unsigned)(v[3] * 50)) traffic[n].next = frame_no + (unsigned)(v[2] * 15);
+        if (!traffic[n].on && frame_no >= traffic[n].next) {
+            int left = sky_rand(2);
+            traffic[n].on = 1;
+            traffic[n].from = frame_no;
+            traffic[n].dx = (left ? -v[4] : v[4]) / 50;
+            traffic[n].x = bg_x + (left ? w + 8 : -8);
+            traffic[n].y = v[0] + sky_rand((int)(v[1] - v[0]) + 1) + bg_y;
+        }
+    }
+    if (!traffic[n].on) return;
+    t = (float)(frame_no - traffic[n].from);
+    x = traffic[n].x + traffic[n].dx * t;
+    y = traffic[n].y;
+    if (t * v[4] / 50 > w + (kind == 6 ? 110 : 40)) {       /* across: gone */
+        traffic[n].on = 0;
+        traffic[n].next = frame_no + (unsigned)((v[2] + sky_rand((int)(v[3] - v[2]) + 1)) * 50);
+        return;
+    }
+    blink = (int)t % 64;
+    if (kind == 3) {            /* a helicopter far off: red and green at its sides, a white strobe twice a turn */
+        float side = traffic[n].dx < 0 ? -1.9f : 1.9f;
+        y += (float)sin(t * .021f) * 1.6f;
+        spark((float[4]){ x - side, y, 1.8f, .85f }, 2);
+        spark((float[4]){ x + side, y, 1.8f, .75f }, 3);
+        if (blink < 4 || (blink > 9 && blink < 14)) spark((float[4]){ x, y - .8f, 3.2f, .95f }, 0);
+    } else if (kind == 4) {     /* a ship on the horizon: its lamps, and them on the water */
+        spark((float[4]){ x, y, 1.3f, .75f }, 1);
+        spark((float[4]){ x + 2.4f, y, 1.0f, .5f }, 1);
+        spark((float[4]){ x - 2.6f, y - 1.2f, 1.0f, .6f }, 2);
+        for (int i = 1; i < 5; i++) spark((float[4]){ x + (float)sin(t * .09f + i * 2) * .6f, y + i * 1.3f, 1.0f, .3f - i * .05f }, 1);
+    } else if (kind == 6) {     /* birds: a loose skein, seen far off */
+        life_birds((float[4]){ x, y, t, traffic[n].dx < 0 ? -1.0f : 1.0f }, 1 + (int)(hash3((int)traffic[n].from, 1, 0, 31) * v[5]), traffic[n].from, tint);
+    } else {                    /* a satellite: one steady point, brighter half way */
+        float f = t * v[4] / 50 / w;
+        spark((float[4]){ x, y + t * .008f, 1.1f, .25f + .5f * (float)sin(clamp1(f) * 3.14159f) }, 0);
+    }
+}
+static void life_ray(const float *v, int n, int tint) {   /* a sunbeam under water: wide, faint, swaying, now stronger now weaker */
+    float a = (float)frame_no * 6.28319f / (v[3] * 50) + n * 1.7f, s = (v[4] + v[5]) * .5f + (v[5] - v[4]) * .5f * (float)sin(a);
+    float dx = (float)cos(s * .0174533f), dy = -(float)sin(s * .0174533f), bright = .052f + .034f * (float)sin(a * 1.63f + n), d = 4;
+    while (d < v[2]) {
+        float r = 6 + d * .06f, f = 1 - d / v[2], in = d < 24 ? d / 24 : 1;
+        spark((float[4]){ v[0] + dx * d, v[1] + dy * d, r, bright * f * in }, tint);
+        d += r * .42f;      /* close together, or the beam's edge is scalloped */
+    }
+}
+static void life_glints(const float *v, int tint) {   /* the surface: each glint a moment, then elsewhere */
+    for (int i = 0; i < (int)v[4]; i++) {
+        unsigned len = 40 + i * 7 % 45, t = frame_no + i * 37, k = t / len;
+        float f = (float)(t % len) / len, x = v[0] + hash3(i, (int)k, 1, 77) * v[2], y = v[1] + hash3(i, (int)k, 2, 77) * v[3];
+        float l = (float)sin(f * 3.14159f) * (.25f + .5f * hash3(i, (int)k, 3, 77));
+        for (int j = -1; j < 2; j++) spark((float[4]){ x + j * 1.5f, y + j * .3f, j ? 1.1f : 1.6f, j ? l * .5f : l }, tint);
+    }
+}
+static void life_motes(const float *v) {   /* specks hanging in the water, nearer than the picture: they slide a little more */
+    float w = (float)game_bg_area[2] + 8, h = (float)game_bg_area[3] + 8;
+    for (int i = 0; i < (int)v[0]; i++) {
+        float t = (float)frame_no, sx = .02f + .05f * hash3(i, 3, 0, 9), sy = .012f + .03f * hash3(i, 4, 0, 9);
+        float x = (float)fmod(hash3(i, 1, 0, 9) * w + t * (i & 1 ? sx : -sx) - bg_x * .5f + 64 * w, w) - 4;
+        float y = (float)fmod(hash3(i, 2, 0, 9) * h + t * sy - bg_y * .5f + 64 * h, h) - 4, l = .16f + .12f * (float)sin(t * .03f + i * 2);
+        spark((float[4]){ x + bg_x, y + bg_y, .9f + .5f * hash3(i, 5, 0, 9), l }, 0);
+    }
+}
+/* [backgrounds] breath: a puff of bubbles now and then from a place of the game's (the diver's mouth), rising, growing, swaying */
+#define BUBBLES 40
+static void life_breath(int tick) {
+    static struct { float x, y, size, turn; unsigned from; int on; } bubble[BUBBLES];
+    static int was_x, was_y, was;
+    static unsigned puff;
+    int x = 0, y = 0, now = game_bg_breath(&x, &y);
+    if (tick) {
+        int jx = x - was_x, jy = y - was_y;
+        if (now && was && (jx > 20 || jx < -20 || jy > 20 || jy < -20))     /* the view jumped: the water with it */
+            for (int i = 0; i < BUBBLES; i++) { bubble[i].x += jx; bubble[i].y += jy; }
+        if (now) { was_x = x; was_y = y; }
+        was = now;
+        if (!puff || puff > frame_no + 1000 || frame_no - puff > (unsigned)(game_bg_breath_every * 50)) puff = frame_no + sky_rand(20);
+        if (now && frame_no >= puff && frame_no - puff < 34 && (frame_no - puff) % 5 == 0)
+            for (int i = 0; i < BUBBLES; i++)
+                if (!bubble[i].on) {
+                    bubble[i].on = 1;
+                    bubble[i].x = x + (sky_rand(30) - 15) * .1f;
+                    bubble[i].y = y + (sky_rand(20) - 10) * .1f;
+                    bubble[i].size = .75f + sky_rand(70) * .01f;
+                    bubble[i].turn = sky_rand(628) * .01f;
+                    bubble[i].from = frame_no;
+                    break;
+                }
+    }
+    for (int i = 0; i < BUBBLES; i++) {
+        float t, r, l, px, py;
+        if (!bubble[i].on) continue;
+        t = (float)(frame_no - bubble[i].from);
+        if (t > 320) { bubble[i].on = 0; continue; }
+        r = bubble[i].size * (1 + t * .0022f);
+        l = t > 220 ? (320 - t) / 100 : 1;
+        px = bubble[i].x + (float)sin(t * .11f + bubble[i].turn) * (.4f + t * .005f) - game_bg_area[0] + bg_x;
+        py = bubble[i].y - t * (.3f + bubble[i].size * .14f) - game_bg_area[1] + bg_y;
+        spark((float[4]){ px, py, r * 1.6f, l * .3f }, 0);          /* its body, and the light on it */
+        spark((float[4]){ px - r * .35f, py - r * .4f, r * .75f, l * .75f }, 0);
+    }
+}
+static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this frame's lights */
+    int tick = frame_no != sky_last, nt = 0;
+    spark_out = out;
+    spark_n = 0;
+    if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] >> pic & 1)) return 0;
+    if (pic != sky_pic) {
+        sky_pic = pic;
+        shoot_len = 0;
+        sky_stars(b);
+    }
+    if (game_bg_sky[2] && tick) {
+        if (!shoot_next || shoot_next > frame_no + game_bg_sky[2] * 50) shoot_next = frame_no + game_bg_sky[1] * 25;   /* the first sooner; a state loaded */
+        if (shoot_len && frame_no - shoot_from > (unsigned)shoot_len + (game_bg_sky[6] ? 60 : 0)) shoot_len = 0;
+        if (frame_no >= shoot_next) {
+            sky_shoot(b);
+            shoot_next = frame_no + (game_bg_sky[1] + sky_rand(game_bg_sky[2] - game_bg_sky[1] + 1)) * 50;
+        }
+    }
+    sky_last = frame_no;
+    for (int i = 0; i < twinkle_n; i++) {   /* a second's glow now and then */
+        int t = (int)((frame_no + twinkle[i].phase) % twinkle[i].period);
+        float s = t < 56 ? (float)sin(t * 3.14159f / 56) : 0;
+        if (s > 0) spark((float[4]){ twinkle[i].x, twinkle[i].y, 1.1f + s * .9f, s * s * .85f }, 0);
+    }
+    for (int i = 0; i < game_bg_life_n; i++) {
+        const BgLife *l = &game_bg_life[i];
+        const float *v = l->v;
+        if (l->kind == 0) {             /* a lamp: x, y, radius; on so long every so long; after */
+            float t = (float)fmod(frame_no / 50.0 + v[5], v[3]), f = t < v[4] ? (float)sin(t * 3.14159f / v[4]) : 0;
+            f = (float)sqrt(f > 0 ? f : 0);
+            spark((float[4]){ v[0], v[1], v[2], f * .9f }, l->tint);
+            spark((float[4]){ v[0], v[1], v[2] * 2.6f, f * .22f }, l->tint);
+        } else if (l->kind < 3) life_beam(v, l->kind, l->tint);
+        else if (l->kind == 7) life_ray(v, i, l->tint);
+        else if (l->kind == 8) life_glints(v, l->tint);
+        else if (l->kind == 9) life_motes(v);
+        else if (nt < TRAFFICS) life_traffic(nt++, v, l->kind, l->tint, tick);
+    }
+    if (shoot_len) sky_star();
+    if (game_bg_breath_every > 0) life_breath(tick);
+    return spark_n;
+}
 static const uint8_t *bg_reach;   /* [backgrounds] fill: the pixels the area's edges reach this frame */
 /* frame pixel x, y shows the background: paper (or border, or ink with game_bg_ink) of a transparent
    colour inside the paper area, or the border with game_bg_border */
@@ -1309,6 +1630,9 @@ static void place_background(void) {   /* after drawing the frame */
     static uint8_t plain[24][32];   /* empty_cells: the cells of one transparent colour this frame */
     const Background *b;
     VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
+    static VideoSpark spark[VIDEO_SPARKS];
+    static uint8_t lit[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* sparks put in the frame here: where it shows the picture */
+    int nspark;
     float dx, rc = (float)cos(bg_turn), rs = (float)sin(bg_turn);
     float pixel = hires ? 4.0f : 1.0f;   /* the discs' pictures: for about four pixels of the window a Spectrum pixel */
     bg_view.img = NULL;
@@ -1336,6 +1660,8 @@ static void place_background(void) {   /* after drawing the frame */
     bg_x += dx * 0.12f;   /* most of the way in half a second */
     bg_y += (ty - bg_y) * 0.12f;
     if (bg_x < 0) bg_x += sw; else if (bg_x >= sw) bg_x -= sw;
+    nspark = sky_sparks(b, cur, spark);
+    if (nspark && !hires) memset(lit, 0, sizeof lit);
     /* the area as the frame has it: with a smaller border, part of it may be outside */
     cx0 = ax > 0 ? ax : 0;
     cy0 = ay > 0 ? ay : 0;
@@ -1459,6 +1785,7 @@ static void place_background(void) {   /* after drawing the frame */
                     }
                 } else plain_x = x, plain_y = y;
                 *p = hires ? 0 : b->small[(v < 0 ? 0 : v < sh ? v : sh - 1) * sw + u];   /* 0: video.c draws it behind */
+                if (nspark && !hires) lit[y * SW + x] = 1;
                 for (int i = 0; i < disc_now_n && !hires; i++) {
                     const Disc *d = &disc_now[i];
                     int k = disc_level(d, 1), n = DISC_SIZE >> k, du, dv;
@@ -1472,6 +1799,25 @@ static void place_background(void) {   /* after drawing the frame */
                 }
             }
         }
+    for (int i = 0; i < nspark && !hires; i++) {   /* as video.c's soft points, a Spectrum pixel at a time */
+        const VideoSpark *k = &spark[i];
+        const unsigned char *t = video_tint[k->tint];
+        float r = k->r < 1 ? 1 : k->r;
+        int ix = (int)k->x, iy = (int)k->y, n = (int)r;
+        for (int y = iy - n; y <= iy + n; y++)
+            for (int x = ix - n; x <= ix + n; x++) {
+                float ddx = (x - ix) / r, ddy = (y - iy) / r, d = ddx * ddx + ddy * ddy;
+                int at = y * SW + x, c = (int)((1 - d) * (1 - d) * k->light * 220);
+                if (d >= 1 || x < cx0 || x >= cx1 || y < cy0 || y >= cy1 || !lit[at]) continue;
+                if (k->tint == VIDEO_DARK) {
+                    uint32_t o = pix[at], m = (uint32_t)(c > 255 ? 255 : c), q = 255 - m;
+                    pix[at] = 0xFF000000 | ((o >> 16 & 255) * q + t[0] * m) / 255 << 16 | ((o >> 8 & 255) * q + t[1] * m) / 255 << 8 | ((o & 255) * q + t[2] * m) / 255;
+                    continue;
+                }
+                uint32_t o = pix[at], cr = (o >> 16 & 255) + c * t[0] / 255, cg = (o >> 8 & 255) + c * t[1] / 255, cb = (o & 255) + c * t[2] / 255;
+                pix[at] = 0xFF000000 | (cr > 255 ? 255 : cr) << 16 | (cg > 255 ? 255 : cg) << 8 | (cb > 255 ? 255 : cb);
+            }
+    }
     for (int i = 0; i < SW * SH; i++)
         if ((pix[i] >> 24) == 0xFE) pix[i] |= 0xFF000000;   /* the rest of the paper: opaque again */
     if (hires && cx1 > cx0 && cy1 > cy0) {
@@ -1504,6 +1850,8 @@ static void place_background(void) {   /* after drawing the frame */
             }
         }
         bg_view.discs = disc_now_n;
+        bg_view.sparks = nspark;
+        memcpy(bg_view.spark, spark, nspark * sizeof *spark);
         bg_view.patches = npatch;
         memcpy(bg_view.patch, patch, npatch * sizeof *patch);
     }

@@ -221,7 +221,8 @@ In the games
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
 - Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
-  Skool Daze; the water of Cyclone and Tornado Low Level moves with its waves), on and off with
+  Skool Daze; the water of Cyclone and Tornado Low Level moves with its waves; in nine games the
+  scene lives, see each game below), on and off with
   F4 or in the menu. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
@@ -247,10 +248,12 @@ In the games
 - Run with --clash to start with the colour clash fix on, --fullscreen in full screen
 
 Jetpac: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 start; the tapes' menu starts on
-Kempston. Keys: Z/C/B/M left, X/V/N right, row A-L fire, row Q-P thrust.
+Kempston. Keys: Z/C/B/M left, X/V/N right, row A-L fire, row Q-P thrust. F4: a picture of space
+behind each wave, its stars twinkling, and now and then a shooting star.
 Scuba Dive: 1-4 skill level, Z/X turn, Space accelerate, Symbol Shift (left Ctrl)
 decelerate. S and L (score table on tape) are not supported. Controller: stick or D-pad
-left/right turn, up or A faster, down or B slower, LB/RB turn, START = skill 1.
+left/right turn, up or A faster, down or B slower, LB/RB turn, START = skill 1. F4: a sea behind
+the water: the sunbeams sway, the surface glints, bubbles rise from the diver.
 Manic Miner: ENTER to play; Q E T U O left, W R Y I P right, bottom row jump, A-G pause,
 H-ENTER music on/off, Shift + Space quit. Controller: stick moves, A or right trigger
 jumps, START = ENTER, LT = music.
@@ -293,7 +296,8 @@ Lunar Jetman: 6 starts; the menu starts on Kempston. Keys (3 in the menu): X V N
 C B M right, row A-L fire, row Q-P thrust; Z or Symbol Shift picks up, Caps Shift or Space
 the other action, O pauses. Controller: stick moves (up thrusts), A or right trigger fire,
 B picks up, X the other action, LT pauses. F3: Jetman, aliens and objects each in their
-own colour, the rover white and cyan.
+own colour, the rover white and cyan. F4: the Earth over the moon's night: stars twinkle, a
+satellite passes, and now and then a meteorite falls onto the plain with a flash.
 Pssst: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 start; the menu starts on Kempston.
 Keys: Q left, W right, E down, R up, T spray; hold Caps Shift to pause. Controller: stick
 moves, A or right trigger sprays, START = 5, LT (held) pauses. F3: Robbie, the bugs and
@@ -326,7 +330,8 @@ the catapult, W write, K kiss, M mount the bike, C catch a mouse or the frog, R 
 D drop a stinkbomb, G fire the water pistol, T throw it away. Controller (choose K): stick
 walks, A or right trigger fires, B hits, X jumps, Y sits, LB writes, RB mounts the bike,
 START = K; with LT held A fires the water pistol, B drops a stinkbomb, X catches, Y releases the
-mice, RB throws the pistol away. F7: the tunes on a synth.
+mice, RB throws the pistol away. F4: a spring sky behind the playground and the windows, a
+flock of birds now and then. F7: the tunes on a synth.
 Underwurlde: 1 keyboard, 2 Kempston joystick, 3 cursor, 4 Interface II, 0 start; the menu starts
 on Kempston. Keys: Q left, W right, R up and jump, E down, T weapon; Caps Shift, Z, X, C or V
 let go of the rope; Space, Symbol Shift, M, N or B pick up or drop a weapon; ENTER pauses.
@@ -338,7 +343,8 @@ The Way of the Exploding Fist: in the demo 1 one player (or Kempston fire), 2 tw
 the keys round S (W up, E, D right, C, X down, Z, A left, Q), and 1 with them for the other moves;
 player 2: the keys round J (U up, I, K right, M, N down, B, H left, Y) and Space. G and H together
 go back to the demo. Controller (player 1's keys): the stick presses W, X, A and D (a diagonal
-two of them), A or right trigger presses 1, START = 1. F7: the tune before each bout on a synth.
+two of them), A or right trigger presses 1, START = 1. F4: a dawn sky and beaten earth in the two
+scenes outdoors, a flock of birds now and then. F7: the tune before each bout on a synth.
 Cookie: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 0 start; the menu starts on Kempston.
 Keys: Q left, W right, E down, R up, T throw flour; hold Caps Shift to pause. Controller: stick moves
 Charlie, A or right trigger throws flour, START = 0, LT (held) pauses. F3: Charlie, the ingredients
@@ -380,13 +386,16 @@ R redefine keys, S start, then the skill level (1-9). Keyboard: A up, Z down, N 
 Space fire; Caps Shift + Space aborts the mission. Controller (the menu starts on Kempston):
 stick moves, A or right trigger fires (also starts from the menu), START = S, then X, Y or B
 for skill level 1, 5 or 9. F3: the characters stay black on the coloured water and pier.
-F7: the menu's tune on a synth.
+F4: a starry night over the sea: a lighthouse turns beyond the horizon, a ship and a
+helicopter go by. F7: the menu's tune on a synth.
 Saboteur II: any key leaves the reward screen; on the menu K keyboard, P Protek, J Kempston,
 R redefine keys, M a mission code, S start. Keys as Saboteur!'s. Controller (the menu starts
 on Kempston): stick moves, A or right trigger fires; on the menu left and right choose and A
 picks (start, a mission code, the controls), or START = S. F3: the background keeps
-its colours around Nina (the original blacks out every cell she is in). F7: the title tune
-on a synth, with real drums.
+its colours around Nina (the original blacks out every cell she is in). F4: a starry night
+over the base, searchlights sweeping the sky from the watchtowers, red lamps blinking on the
+dishes, a helicopter on patrol; grey rock in the tunnels. F7: the title tune on a synth, with
+real drums.
 Daley Thompson's Decathlon, day 1 and day 2 (two games, the two programs of the tape): on the menu
 1 keyboard, 2 Kempston joystick, 3 Protek, 4 Sinclair, 5 demo; with the keyboard REDEFINE KEYS
 Y or N; then your name: M and N go round the letters, Symbol Shift picks one. Keys: N left foot
@@ -446,14 +455,15 @@ Treasure Island Dizzy: the key that starts the game picks the controls: ENTER th
 right), SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses
 them); K a Kempston joystick. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
 and B starts. F3: Dizzy keeps his white in front of the palms and the rocks, the things their own
-colours. F4: the island by day behind the rooms (the coast with a pirate ship, under the sea, the
-caves). F7: Beeper, Synth (the title tune) or AY (the 128K's music). Stereo: the steps from where
+colours. F4: the island by day behind the rooms (the coast with a pirate ship and gulls, under the
+sea, the caves). F7: Beeper, Synth (the title tune) or AY (the 128K's music). Stereo: the steps from where
 Dizzy is, the title tune's voices apart, the AY's channels. Rumble: a life lost.
 Fantasy World Dizzy: SPACE or fire starts and picks the controls: SPACE the keys Z X (left, right),
 SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses them); a
 Kempston's fire the Kempston. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
 and B starts. F3: Dizzy and the things each in their own colour. F4: the kingdom by day behind the
-rooms (the dungeon, the hills with a castle, the sky, the market square's plain). F7: Beeper or AY
+rooms (the dungeon, the hills with a castle, the sky, the market square's plain), with birds in
+the sky. F7: Beeper or AY
 (the 128K's music; the 48K has no tune). Stereo: the AY's channels. Rumble: a life lost.
 Tornado Low Level: any key on the title, then the menu: 1 keyboard, 2 Interface II, 3 starts, 4
 instructions (it starts on a Kempston joystick). Keys: 1 up, Q down, G left, H right, X takes off
