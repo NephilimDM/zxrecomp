@@ -20,7 +20,6 @@ void *__dso_handle = &__dso_handle;   /* glibc's atexit names it; gcc's crtbegin
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
-#include <time.h>
 #include "z80.h"
 #include "video.h"
 #include "sdlx.h"
@@ -1305,7 +1304,7 @@ static uint32_t sky_seed;
 static VideoSpark *spark_out;                                         /* this frame's, in frame pixels */
 static int spark_n;
 static int sky_rand(int n) {
-    if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)time(NULL) | 1;
+    if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)SDL_GetPerformanceCounter() | 1;   /* not time(): the Linux package's TinyCC has no time.h */
     sky_seed ^= sky_seed << 13; sky_seed ^= sky_seed >> 17; sky_seed ^= sky_seed << 5;
     return (int)(sky_seed % (unsigned)n);
 }
