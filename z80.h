@@ -41,6 +41,7 @@ extern const int game_clash_repaint;         /* [clash] repaint: a new paper tak
 extern const int game_clash_show;            /* [clash] show: ink-as-paper cells show the pixels with their own colour */
 extern const int game_clash_solid;           /* [clash] solid: sprite_xor sprites in front, whole (their pixels lit where the XOR cleared them, their cover's inside opaque) */
 extern const int game_clash_front;           /* [clash] front: the sprite_xor id drawn whole and in front inside its cover (0: none) */
+extern const int game_clash_cover_skip[4];  /* [clash] cover_skip: x, y, w, h where a sprite's cover hides no picture */
 extern uint8_t clash_mode;                   /* while a [clash] instruction runs: 1 sprite_colour, 2 sprite_draw, 3 ignore, 4 sprite_bits, 5 blit, 6 erase, 7 sprite_xor, 8 scroll */
 extern uint8_t clash_ink;                    /* attribute set by [clash.ink], used by sprite_draw */
 extern uint8_t clash_keep;                   /* [clash.keep]: a value kept for a later [clash] expression */
@@ -69,7 +70,18 @@ int game_bg_ink(int x, int y);                /* [backgrounds] ink: ink of the t
 extern const int game_bg_border;             /* [backgrounds] border: the border inside the window shows it, whatever its colour */
 extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */
 int game_bg_empty_cells(void);              /* [backgrounds] empty_cells: while it holds, only the 8 x 8 cells of one transparent colour show it (Saboteur II's tunnels) */
-extern const int game_bg_fill_gap;           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
+extern const int game_bg_fill_gap;
+extern const int game_bg_clear;
+extern const int game_bg_dither_n;           /* [[backgrounds.dither]]: dot patterns repainted from the picture */
+extern const unsigned short game_bg_dither_pat[]; /* each 4 x 4, a nibble a row, the top row first */
+void game_bg_dither_from(int k, int *dx, int *dy);   /* pattern k's place in the picture now (its face may be another in another view) */
+extern const int game_bg_dither_area[4];      /* x, y, w, h: where (screen pixels) */
+extern const int game_bg_text[4];
+extern const int game_bg_edge[4];
+extern const int game_bg_lines, game_bg_line_dim;   /* [backgrounds.lines]: the scenery's lines, drawn at dim % of their colour */
+void bg_line_mark(uint16_t a, uint8_t v);        /* a line's pixels written: screen byte a, its bits v */
+void bg_line_clear(void);                        /* the screen cleared: no lines */             /* [backgrounds] edge = [x, y, w, h]: there, paper next to ink keeps its colour */             /* [backgrounds] text = [x, y, w, h]: there, cells of the font's characters keep their paper */
+extern const int game_bg_dither_grow;        /* their edges: pixels next to one, within so many, take its picture */              /* [backgrounds] clear = r: only paper with none of the drawing within r pixels shows it, grown back by r */           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
 extern const int game_bg_size[2];            /* a picture's size in Spectrum pixels */
 void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */
 extern const int game_clash_keep_bg;         /* [clash] keep_bg: lit pixels with no colour of their own: the cell's ink as the fix last saw it */
@@ -90,8 +102,16 @@ extern const int game_bg_sky[7];            /* [backgrounds.sky]: how many of th
 typedef struct { unsigned char kind, tint; float v[6]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes (recomp.py life_of, spectrum.c) */
 extern const BgLife game_bg_life[];
 extern const int game_bg_life_n;
+int game_bg_traffic_behind(int n, int pic, float x, float y);   /* [backgrounds] traffic n's behind: hidden at this picture
+    pixel of picture pic (something nearer painted there: Bruce Lee's pagoda) */
+typedef struct { unsigned char ink, tint; float w0, w1, h0, h1, ax, ay, r; } BgGlow;   /* [[backgrounds.glow]]: a halo behind each
+    blob of ink-coloured pixels w0-w1 wide and h0-h1 high (Bruce Lee's lanterns), at ax, ay of it, radius r */
+extern const BgGlow game_bg_glow[];
+extern const int game_bg_glow_n;
 extern const float game_bg_breath_every;    /* [backgrounds] breath: bubbles every so many seconds (0: none) */
 int game_bg_breath(int *x, int *y);          /* from this screen pixel, now (0: none) */
+int bg_below_ink(int x, int y, int top, int bottom, int ink);   /* for a hole's when: x, y below the game's line of that ink
+    between rows top and bottom in its column (spectrum.c) */
 int game_bg_hole(int x, int y, int *dx, int *dy);   /* [[backgrounds.hole]] at this screen pixel now: 1 its paper hides the picture,
                                                        2 it shows the picture's pixel dx, dy away instead, 0 neither */
 extern const int game_icon_size;             /* [icon]: its 128-pixel image, RGBA, for Linux's window icon (Windows: */

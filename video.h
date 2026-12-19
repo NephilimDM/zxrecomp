@@ -11,7 +11,7 @@ void video_present(const uint32_t *pix, unsigned frame);  /* pixels with alpha 0
  * (texture coordinates, v0 = top; wrap_x repeats it sideways) fills the frame rectangle x,y,w,h.
  * NULL: none. img must stay valid. Each patch, a row of w frame pixels from x, y, shows the part
  * of the image dx, dy frame pixels away instead ([[backgrounds.hole]] from). */
-#define VIDEO_PATCHES 1024   /* Alien 8: four doors, ~330 runs of hole a frame */
+#define VIDEO_PATCHES 4096   /* Alien 8: four doors, ~330 runs of hole a frame; Ant Attack's faces, ~1500 */
 typedef struct { short x, y, w, dx, dy; } VideoPatch;
 #define VIDEO_DISCS 2
 typedef struct { const uint32_t *img; int size; unsigned stamp; float uv[8]; } VideoDisc;   /* a square picture over the

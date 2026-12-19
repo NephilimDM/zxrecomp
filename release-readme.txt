@@ -80,6 +80,8 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
   Ricochet, ABC Soft and Dro Soft re-releases (the copy protection is skipped)
 - Hungry Horace (Melbourne House, 1982): "Hungry Horace (1982)(Sinclair Research)(16K)"
 - Horace Goes Skiing (Melbourne House, 1982): "Horace Goes Skiing (1983)(Sinclair Research)(16K)"
+- Horace and the Spiders (Sinclair Research, 1983): "Horace & the Spiders (1983)(Sinclair Research)(16K)"
+  as .tzx or .z80, also its [a] dumps and the Investronica re-release "Horacio y las Arañas"
 - Ant Attack (Quicksilva, 1983): "Ant Attack (1983)(Quicksilva)"
 - Knight Lore (Ultimate Play the Game, 1984): "Knight Lore (1984)(Ultimate Play The Game)",
   also the Ricochet and Dro Soft re-releases
@@ -220,9 +222,9 @@ In the games
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
-- Backgrounds: a painted picture behind the game (all but Ant Attack, Head over Heels and
-  Skool Daze; the water of Cyclone and Tornado Low Level moves with its waves; in nine games the
-  scene lives, see each game below), on and off with
+- Backgrounds: a painted picture behind the game (all but Head over Heels and Skool Daze; the
+  water of Cyclone and Tornado Low Level moves with its waves; in nine games the scene lives, see
+  each game below; Ant Attack's walls become ruins), on and off with
   F4 or in the menu. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
@@ -249,7 +251,9 @@ In the games
 
 Jetpac: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 start; the tapes' menu starts on
 Kempston. Keys: Z/C/B/M left, X/V/N right, row A-L fire, row Q-P thrust. F4: a picture of space
-behind each wave, its stars twinkling, and now and then a shooting star.
+behind each wave, its stars twinkling, and now and then a shooting star; below, the planet's
+horizon, a moon base far off with its dish turning, and the launch tower by the rocket; the
+scores on a control panel.
 Scuba Dive: 1-4 skill level, Z/X turn, Space accelerate, Symbol Shift (left Ctrl)
 decelerate. S and L (score table on tape) are not supported. Controller: stick or D-pad
 left/right turn, up or A faster, down or B slower, LB/RB turn, START = skill 1. F4: a sea behind
@@ -269,11 +273,17 @@ Hungry Horace: any key starts; Q up, Z down, I left, P right. Controller: stick 
 Horace Goes Skiing: any key starts; Q up, Z down, I left, P right (on the slope I and P
 go across); S pause, a bottom-row key goes on; G with H: new game. Controller: stick or
 D-pad, LT = pause.
+Horace and the Spiders: any key starts; Q up, Z down, I left, P right, or a Sinclair
+joystick; S pause. Controller: stick or D-pad, LT = pause. F4: a storybook picture behind
+each level: tall mountains over a meadow that follows the ground's steps (the game's lines
+hidden), the gorge painted on its cliffs at each round's height with a beam under the
+spiders' bar, birds in the skies, a cave with rock shelves under the webs. F7: its notes on a
+synth.
 Ant Attack: G girl, B boy; V walk, Symbol Shift (left Ctrl) and M turn, C jump, S D F G
 throw a grenade (S short, G far), SPACE ENTER P 0 the four points of view. Controller:
 up walks, left/right turn, A or right trigger jump, X B Y grenades (short to far),
 LB RB two points of view, Y = girl and START = boy at the start; with LT held X the fourth
-throw, LB RB the other points of view.
+throw, LB RB the other points of view. F4: a stone floor and frame, the walls as ruins.
 Knight Lore: 0 starts; the menu starts on Kempston with directional control: the stick or
 the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M picks up
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
@@ -291,7 +301,8 @@ Atic Atac: 4 knight, 5 wizard, 6 serf, 0 starts; the menu starts on Kempston. Ke
 the menu): Q left, W right, E down, R up, T fire; Symbol Shift picks up or drops, Space
 pauses. Controller: stick moves, A or right trigger fire, B picks up, LT pauses; on the menu LB
 knight, X wizard, Y serf.
-F3: each creature and item in its own colour.
+F3: each creature and item in its own colour. F4: stone, wood and rock in the rooms, the
+scroll as parchment on a dark oak table, the rooms' lines darker, a garden when you escape.
 Lunar Jetman: 6 starts; the menu starts on Kempston. Keys (3 in the menu): X V N left,
 C B M right, row A-L fire, row Q-P thrust; Z or Symbol Shift picks up, Caps Shift or Space
 the other action, O pauses. Controller: stick moves (up thrusts), A or right trigger fire,
@@ -307,6 +318,11 @@ Protek, keyboard, Interface 2), ENTER begins; the menu starts on Kempston. Keys:
 O left, P right, Z to M punch or kick; ENTER pauses, Symbol Shift sound on or off, Caps Shift +
 Space restarts. Controller: stick moves, A or right trigger punches or kicks, START = ENTER
 (begins, pauses). F3: Bruce, the Ninja and the Yamo each in their own colour, the room in its own.
+F4: ink-wash mountains above the temple's walls outside; each room its own picture on its
+drawing (lacquered wood, framed ink paintings between the white posts, rice-paper screens, dug
+earth with red tapestries, a pagoda in the clouds), a golden ring behind the wizard; birds
+cross the sky outside, and each lantern glows until Bruce takes it; the scores on a strip of
+rice paper, the floors' bricks in terracotta.
 F7: the tunes on a synth.
 Sabre Wulf: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 6 Interface II, 0 start;
 the menu starts on Kempston. Keys: Q left, W right, E down, R up, T sabre; Space or Caps Shift

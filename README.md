@@ -38,6 +38,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Firelord (Hewson Consultants, 1986)
 - Frankie Goes to Hollywood (Ocean Software, 1985)
 - Head over Heels (Ocean, 1987)
+- Horace and the Spiders (Sinclair Research, 1983)
 - Horace Goes Skiing (Melbourne House, 1982)
 - Hungry Horace (Melbourne House, 1982)
 - IK+ (System 3, 1987)

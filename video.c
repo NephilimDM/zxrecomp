@@ -314,7 +314,7 @@ static void draw_glsl_uv(const Shader *s, unsigned frame, int vw, int vh, int te
 }
 static void draw_glsl_n(const Shader *s, unsigned frame, int vw, int vh, int tex_w, int tex_h, GLenum mode, int n, const GLfloat *vtx, const GLfloat *tcd) {
     static const GLfloat mvp[16] = { 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1 };   /* ortho 0..1 */
-    static GLfloat col[6 * VIDEO_SPARKS * 4];   /* n at most 6 * VIDEO_SPARKS */
+    static GLfloat col[6 * (VIDEO_SPARKS > VIDEO_PATCHES ? VIDEO_SPARKS : VIDEO_PATCHES) * 4];   /* n at most 6 of either */
     if (!col[0]) for (int i = 0; i < (int)(sizeof col / sizeof *col); i++) col[i] = 1;
     static const char *const attr[3] = { "VertexCoord", "TexCoord", "COLOR" };
     const GLfloat *data[3] = { vtx, tcd, col };
@@ -729,14 +729,27 @@ void video_present(const uint32_t *pix, unsigned frame) {
             glBindTexture(GL_TEXTURE_2D, bg_tex);
             if (bg.turned) draw_glsl_uv(&list[0], frame, bw, bh, bg.img_w, bg.img_h, bg.uv);
             else draw_glsl(&list[0], frame, bw, bh, bg.img_w, bg.img_h, bg.u0, bg.v0, bg.u1, bg.v1);
-            for (int i = 0; i < bg.patches; i++) {   /* a frame pixel is (u1 - u0) / w of the image */
-                const VideoPatch *p = &bg.patch[i];
+            if (bg.patches) {   /* all in one go over the frame's viewport; a frame pixel is (u1 - u0) / w of the image */
+                static GLfloat pv[6 * VIDEO_PATCHES * 4], pt[6 * VIDEO_PATCHES * 4];
+                static const unsigned char corner[6][2] = { {0,0}, {1,0}, {0,1}, {0,1}, {1,0}, {1,1} };
                 float du = (bg.u1 - bg.u0) / bg.w, dv = (bg.v1 - bg.v0) / bg.h;
-                float u = bg.u0 + (p->x - bg.x + p->dx) * du, v = bg.v0 + (p->y - bg.y + p->dy) * dv;
-                int px0 = p->x * vw / tex_w, px1 = (p->x + p->w) * vw / tex_w;
-                int py0 = (tex_h - p->y - 1) * vh / tex_h, py1 = (tex_h - p->y) * vh / tex_h;
-                glViewport(x0 + px0, y0 + py0, px1 - px0, py1 - py0);
-                draw_glsl(&list[0], frame, px1 - px0, py1 - py0, bg.img_w, bg.img_h, u, v, u + p->w * du, v + dv);
+                for (int i = 0; i < bg.patches; i++) {
+                    const VideoPatch *p = &bg.patch[i];
+                    float u = bg.u0 + (p->x - bg.x + p->dx) * du, v = bg.v0 + (p->y - bg.y + p->dy) * dv;
+                    int px0 = p->x * vw / tex_w, px1 = (p->x + p->w) * vw / tex_w;
+                    int py0 = (tex_h - p->y - 1) * vh / tex_h, py1 = (tex_h - p->y) * vh / tex_h;
+                    for (int c = 0; c < 6; c++) {
+                        GLfloat *q = pv + (i * 6 + c) * 4, *t = pt + (i * 6 + c) * 4;
+                        q[0] = (GLfloat)(corner[c][0] ? px1 : px0) / vw;
+                        q[1] = (GLfloat)(corner[c][1] ? py1 : py0) / vh;
+                        q[2] = 0; q[3] = 1;
+                        t[0] = corner[c][0] ? u + p->w * du : u;
+                        t[1] = corner[c][1] ? v : v + dv;
+                        t[2] = t[3] = 0;
+                    }
+                }
+                glViewport(x0, y0, vw, vh);
+                draw_glsl_n(&list[0], frame, bw, bh, bg.img_w, bg.img_h, GL_TRIANGLES, bg.patches * 6, pv, pt);
             }
             glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);   /* transparent pixels are 0: premultiplied */

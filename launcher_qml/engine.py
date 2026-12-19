@@ -38,7 +38,8 @@ BEZEL_NAMES = {'IK+': 'International Karate+', 'Saboteur!': 'Saboteur', 'Saboteu
                "Daley Thompson's Decathlon: Day 1": "Daley Thompson's Decathlon",   # one frame for both days
                "Daley Thompson's Decathlon: Day 2": "Daley Thompson's Decathlon",
                'Dizzy': 'Dizzy - The Ultimate Cartoon Adventure', 'Treasure Island Dizzy': 'Dizzy II - Treasure Island Dizzy',
-               'Fantasy World Dizzy': 'Dizzy III - Fantasy World Dizzy', 'Tornado Low Level': 'T.L.L. - Tornado Low Level'}
+               'Fantasy World Dizzy': 'Dizzy III - Fantasy World Dizzy', 'Tornado Low Level': 'T.L.L. - Tornado Low Level',
+               'Horace and the Spiders': 'Horace & the Spiders'}
 
 
 def bezel_name(title):

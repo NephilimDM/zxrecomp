@@ -912,6 +912,9 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # front: a sprite_xor id (a bit of its own) drawn whole and in front inside its [clash.sprite_cover]: there
            # only its pixels show, the rest is paper (the first Dizzy, drawn with XOR over the things he walks past)
            f'const int game_clash_front = {int(cfg.get("clash", {}).get("front", 0))};',
+           # cover_skip = [x, y, w, h] (screen pixels): there a sprite's [clash.sprite_cover] hides no [backgrounds] picture
+           # (Knight Lore's panel: the window's frame is a sprite, its mask a rectangle round the curved frame)
+           f'const int game_clash_cover_skip[4] = {{{", ".join(map(str, cfg.get("clash", {}).get("cover_skip", [0, 0, 0, 0])))}}};',
            # keep_bg: lit pixels with no colour of their own take the ink the fix last saw their cell given, not the
            # screen's (Chuckie Egg: the ladders under Harry and the hens, whose cells the game turns yellow and cyan, writes
            # left out by ignore)
@@ -947,6 +950,26 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_fill = {int(bool(bg.get("fill")))};',
            # fill = n (a number, not true): openings of n pixels or less between the drawing's lines stop it too
            f'const int game_bg_fill_gap = {0 if isinstance(bg.get("fill"), bool) else int(bg.get("fill", 0))};',
+           # clear = r: the picture only where none of the drawing comes within r pixels, then grown back r (an opening): the
+           # paper between a dithered face's dots keeps its colour (Ant Attack's walls), the open ground shows it up to them
+           f'const int game_bg_clear = {int(bg.get("clear", 0))};',
+           # [[backgrounds.dither]]: rows = a dot pattern (ink 1) repeating in 4 x 4 (Ant Attack's walls: their three faces), from =
+           # [dx, dy]: where those faces are, at any phase, show the picture's part that far away (a picture of each face's
+           # look below the screen's); dither_area where, dither_grow how far their edges reach
+           f'const int game_bg_dither_n = {len(bg.get("dither", []))};',
+           'const unsigned short game_bg_dither_pat[] = {' + (', '.join(str(dither_bits(d['rows'])) for d in bg.get('dither', [])) or '0') + '};',
+           # from: numbers, or C expressions (Ant Attack: the side faces swap their dots in two of the four views)
+           'void game_bg_dither_from(int k, int *dx, int *dy) { (void)k; *dx = *dy = 0; switch (k) { ' + ' '.join(
+               f'case {i}: *dx = (int)({d["from"][0]}); *dy = (int)({d["from"][1]}); break;' for i, d in enumerate(bg.get('dither', []))) + ' } }',
+           f'const int game_bg_dither_area[4] = {{{", ".join(map(str, bg.get("dither_area", [0, 0, 256, 192])))}}};',
+           f'const int game_bg_dither_grow = {int(bg.get("dither_grow", 2))};',
+           # text = [x, y, w, h] (screen pixels, whole cells): there a cell holding a character of the game's font (CHARS + 256),
+           # and the spaces between two on a row, keeps its paper: a message has its own ground (Ant Attack's, white)
+           f'const int game_bg_text[4] = {{{", ".join(map(str, bg.get("text", [0, 0, 0, 0])))}}};',
+           # edge = [x, y, w, h] (screen pixels): there paper touching ink (8 ways) keeps its colour, an outline round what
+           # is drawn on a light picture (Atic Atac's scroll as parchment: its white and yellow stay readable)
+           f'const int game_bg_edge[4] = {{{", ".join(map(str, bg.get("edge", [0, 0, 0, 0])))}}};',
+           f'const int game_bg_lines = {int(bool(bg.get("lines")))}, game_bg_line_dim = {int(bg.get("lines", {}).get("dim", 55))};',
            # empty_cells: true, or a C expression: while it holds, only the screen's 8 x 8 cells of one transparent colour,
            # ink or paper (nothing drawn in them), show it (Saboteur II's tunnels: their rock is black ink on blue paper;
            # not the black between a wall's bricks nor a sprite on it)
@@ -967,6 +990,12 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # [[backgrounds.lamp]], beam, traffic: lights of the scene in the picture (Saboteur's lighthouse)
            'const BgLife game_bg_life[] = {' + (', '.join(f'{{{k}, {t}, {{{", ".join(f"{float(x)}f" for x in v)}}}}}' for k, t, v in life_of(bg)) or '{0}') + '};',
            f'const int game_bg_life_n = {len(life_of(bg))};',
+           # traffic's behind: a C expression of pic, x, y (picture pixels) where it passes behind the picture's own things
+           'int game_bg_traffic_behind(int n, int pic, float x, float y) { (void)pic; (void)x; (void)y; switch (n) { '
+           + ' '.join(f'case {i}: return {d["behind"]};' for i, d in enumerate(bg.get('traffic', [])) if 'behind' in d) + ' } return 0; }',
+           # [[backgrounds.glow]]: a halo behind each blob of pixels of one ink, of a size (Bruce Lee's lanterns)
+           'const BgGlow game_bg_glow[] = {' + (', '.join(f'{{{g[0]}, {g[1]}, {", ".join(f"{float(x)}f" for x in g[2:])}}}' for g in glow_of(bg)) or '{0}') + '};',
+           f'const int game_bg_glow_n = {len(glow_of(bg))};',
            # breath = { x, y, when (C expressions: a screen pixel, and whether), every }: bubbles rising from there (Scuba
            # Dive's diver)
            f'const float game_bg_breath_every = {float(bg.get("breath", {}).get("every", 0))}f;',
@@ -1557,6 +1586,17 @@ def bg_hole_c(i, h):
             f'            if (x >= h{i}[i][1] && x < h{i}[i][2]) {found}')
 
 
+def dither_bits(rows):
+    """A dot pattern's rows ('1000', '0010') repeated to 4 x 4, a nibble a row, the top row first (spectrum.c's dither_lut)."""
+    if not rows or 4 % len(rows) or any(4 % len(r) or set(r) - set('01') for r in rows):
+        sys.exit(f'[[backgrounds.dither]] rows: {rows!r}: 1, 2 or 4 rows of 1, 2 or 4 bits (1 ink, 0 paper)')
+    bits = 0
+    for y in range(4):
+        r = rows[y % len(rows)]
+        bits = bits << 4 | int(''.join(r[x % len(r)] for x in range(4)), 2)
+    return bits
+
+
 def sky_of(bg):
     """[backgrounds.sky] as spectrum.c's game_bg_sky: stars that twinkle, seconds from and to between shooting stars, how
     light the sky may be, the pictures (bits) with all this, the rows a star falls to."""
@@ -1589,6 +1629,19 @@ def life_of(bg):
     out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'])) for d in bg.get('ray', [])]
     out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0)) for d in bg.get('glints', [])]
     out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0))] if 'motes' in bg else []
+    return out
+
+
+def glow_of(bg):
+    """[[backgrounds.glow]] as spectrum.c's BgGlow: ink (0-7), tint, the blob's width and height ranges, where in it, radius."""
+    out = []
+    for d in bg.get('glow', []):
+        if d.get('colour', 'yellow') not in TINTS:
+            sys.exit(f'[[backgrounds.glow]] colour: {d["colour"]!r}: one of {", ".join(TINTS)}')
+        if not 0 <= int(d['ink']) <= 7:
+            sys.exit(f'[[backgrounds.glow]] ink: {d["ink"]}: a Spectrum colour, 0-7')
+        w, h, at = d['w'], d['h'], d.get('at', [.5, .5])
+        out.append((int(d['ink']), TINTS.index(d.get('colour', 'yellow')), w[0], w[1], h[0], h[1], at[0], at[1], d.get('radius', 6)))
     return out
 
 
@@ -1975,6 +2028,15 @@ def translate(cfg_file, out_dir, tape=None):
         held = ' || '.join(f'key_down({spectrum_key(n, "[skip]")})' for n in v['keys'].split())
         a, code = int(k, 0), f'if ({held}) {{ pc = {v["to"]}; CHK(pc); goto dispatch; }}'
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    # [backgrounds.lines]: at, where the game plots its scenery's lines (Atic Atac's rooms: HL the screen byte, A it with
+    # the pixel set, when a C expression tells them from other drawing); clear, where it clears the screen. With the
+    # backgrounds on, those pixels are drawn at dim % of their colour (spectrum.c bg_line)
+    bl = cfg.get('backgrounds', {}).get('lines', {})
+    for a in bl.get('at', []):
+        code = f'if ({bl.get("when", "1")}) bg_line_mark(rHL, rA);'
+        hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
+    for a in bl.get('clear', []):
+        hooks[a] = f'{hooks[a]} bg_line_clear();' if a in hooks else 'bg_line_clear();'
     # [pad] flag_at: the RES 5,(HL) right after the BIT 5,(HL) that asks the ROM's FLAGS for a new key: one the interrupt
     # puts there between the two is lost (one in seven in a tight loop, on the Spectrum too); not while the keyboard on the
     # screen is up

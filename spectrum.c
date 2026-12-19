@@ -88,8 +88,9 @@ static const char *dump_path;
  * write. clash_report.py turns this into candidates for game.toml [clash]. */
 static uint32_t (*report)[4];
 static uint8_t drawn[768];
-static unsigned shot_frame, shot_every;   /* --shot N PREFIX: frame N as PREFIX-orig.bmp and PREFIX-fix.bmp;
-                                             --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp... */
+static unsigned shot_frame, shot_every, shot_from;   /* --shot N PREFIX: frame N as PREFIX-orig.bmp and PREFIX-fix.bmp;
+                                             --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp...;
+                                             --shot-from M: frames M to N drawn too, unsaved (the scene's birds fly) */
 static const char *shot_prefix;
 static FILE *test_in;
 static FILE *pad_in;        /* --pad FILE (test runs): the controller instead of the keys: an XINPUT_GAMEPAD (12 bytes) a frame */
@@ -703,6 +704,12 @@ static uint8_t cell_ink[768];   /* the ink each cell's last attribute write the 
 static uint32_t px_batch[192 * 256], batch = 1, colour_batch;   /* batch a pixel was drawn in; 0 = coloured */
 
 static uint8_t ink_of(uint8_t at) { return (uint8_t)((at & 7) | ((at >> 3) & 8)); }
+static int cover_skipped(int p)   /* pixel p (y * 256 + x) in [clash] cover_skip */
+{
+    const int *k = game_clash_cover_skip;
+    int x = p & 255, y = p >> 8;
+    return k[2] > 0 && x >= k[0] && x < k[0] + k[2] && y >= k[1] && y < k[1] + k[3];
+}
 static uint16_t row_addr(int y, int col) {
     return (uint16_t)(0x4000 | ((y & 0xC0) << 5) | ((y & 7) << 8) | ((y & 0x38) << 2) | col);
 }
@@ -806,7 +813,7 @@ void screen_write(uint16_t a, uint8_t v) {
             for (int i = 0; i < 8; i++, p++) {
                 uint8_t s = o < sizeof spr_work / 8 && (v & (0x80 >> i)) ? spr_work[o * 8 + i] : 0;
                 px[p] = (s & SPR_COLOUR) ? (uint8_t)(PX_KNOWN | PX_BLIT | (s & 15))
-                      : !(v & (0x80 >> i)) && o < sizeof spr_work / 8 && (spr_work[o * 8 + i] & SPR_COVER) ? PX_COVER
+                      : !(v & (0x80 >> i)) && o < sizeof spr_work / 8 && (spr_work[o * 8 + i] & SPR_COVER) && !cover_skipped(p) ? PX_COVER
                       : (v & (0x80 >> i)) && cell_bg_on[c] ? (uint8_t)(PX_KNOWN | PX_BG | ink_of(cell_bg[c])) : 0;
                 px_batch[p] = 0;
             }
@@ -824,7 +831,7 @@ void screen_write(uint16_t a, uint8_t v) {
             uint8_t flip = (uint8_t)(mem[a] ^ v);
             if (game_clash_solid || game_clash_front)   /* drawn and erased with the same cover: it comes and goes with the sprite */
                 for (int i = 0; i < 8; i++)
-                    if (clash_cover & (0x80 >> i)) px_cov[p + i] ^= clash_id;
+                    if ((clash_cover & (0x80 >> i)) && !cover_skipped(p + i)) px_cov[p + i] ^= clash_id;
             id_ink[clash_id] = ink;
             for (int i = 0; i < 8; i++, p++)
                 if (flip & (0x80 >> i)) {
@@ -1302,7 +1309,7 @@ static unsigned shoot_from, shoot_next, sky_last;
 static float shoot_x, shoot_y, shoot_dx, shoot_dy;                    /* where it starts; pixels a frame */
 static uint32_t sky_seed;
 static VideoSpark *spark_out;                                         /* this frame's, in frame pixels */
-static int spark_n;
+static int spark_n, spark_hide = -1;                                  /* spark_hide: the traffic drawn now, for its behind */
 static int sky_rand(int n) {
     if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)SDL_GetPerformanceCounter() | 1;   /* not time(): the Linux package's TinyCC has no time.h */
     sky_seed ^= sky_seed << 13; sky_seed ^= sky_seed >> 17; sky_seed ^= sky_seed << 5;
@@ -1312,6 +1319,7 @@ static int sky_rand(int n) {
 static void spark(const float *p, int tint) {
     float x = p[0] - bg_x, y = p[1] - bg_y, r = p[2];
     int w = game_bg_size[0];
+    if (spark_hide >= 0 && game_bg_traffic_behind(spark_hide, sky_pic, p[0], p[1])) return;
     if (w > game_bg_area[2]) {   /* it wraps round: the turn nearest the window */
         while (x < -w / 2) x += w;
         while (x >= w / 2 + game_bg_area[2]) x -= w;
@@ -1565,11 +1573,54 @@ static void life_breath(int tick) {
         spark((float[4]){ px - r * .35f, py - r * .4f, r * .75f, l * .75f }, 0);
     }
 }
+/* [[backgrounds.glow]]: a warm halo behind each blob of one ink's pixels of a size (Bruce Lee's lanterns), found in the
+   frame each time: gone with the thing (taken), flickering as a flame, each its own way */
+static void life_glow(void) {
+    static uint8_t seen[256 * 192];
+    static int stack[256 * 192];
+    memset(seen, 0, sizeof seen);
+    for (int g = 0; g < game_bg_glow_n; g++) {
+        const BgGlow *k = &game_bg_glow[g];
+        uint32_t c1 = palette[k->ink], c2 = palette[k->ink + 8];
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 256; x++) {
+                uint32_t v = pix[(y + BORDER) * SW + x + BORDER];
+                int n = 0, x0 = x, x1 = x, y0 = y, y1 = y;
+                if (seen[y * 256 + x] || (v >> 24) == 0xFE || ((v | 0xFF000000) != c1 && (v | 0xFF000000) != c2)) continue;
+                seen[y * 256 + x] = 1;
+                stack[n++] = y * 256 + x;
+                while (n) {   /* the blob: its pixels of this ink, touching (corners too) */
+                    int at = stack[--n], ax = at & 255, ay = at >> 8;
+                    if (ax < x0) x0 = ax; if (ax > x1) x1 = ax; if (ay < y0) y0 = ay; if (ay > y1) y1 = ay;
+                    for (int dy = -1; dy < 2; dy++)
+                        for (int dx = -1; dx < 2; dx++) {
+                            int bx = ax + dx, by = ay + dy, q;
+                            uint32_t u;
+                            if (bx < 0 || bx > 255 || by < 0 || by > 191 || seen[q = by * 256 + bx]) continue;
+                            u = pix[(by + BORDER) * SW + bx + BORDER];
+                            if ((u >> 24) == 0xFE || ((u | 0xFF000000) != c1 && (u | 0xFF000000) != c2)) continue;
+                            seen[q] = 1;
+                            stack[n++] = q;
+                        }
+                }
+                if (x1 - x0 + 1 < k->w0 || x1 - x0 + 1 > k->w1 || y1 - y0 + 1 < k->h0 || y1 - y0 + 1 > k->h1) continue;
+                {
+                    float px = x0 + (x1 - x0 + 1) * k->ax - game_bg_area[0] + bg_x, py = y0 + (y1 - y0 + 1) * k->ay - game_bg_area[1] + bg_y;
+                    float t = (float)frame_no, s = hash3(x0, y0, 7, 3) * 6.283f;
+                    float f = .8f + .1f * (float)sin(t * .23f + s) + .06f * (float)sin(t * .61f + s * 1.7f) + .04f * (float)sin(t * 1.73f + s * .6f);
+                    spark((float[4]){ px, py, k->r * .45f, .5f * f }, k->tint);
+                    spark((float[4]){ px, py, k->r, .26f * f }, k->tint);
+                    spark((float[4]){ px, py, k->r * 2.2f, .09f * f }, k->tint);
+                }
+            }
+    }
+}
 static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this frame's lights */
     int tick = frame_no != sky_last, nt = 0;
     spark_out = out;
     spark_n = 0;
-    if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] >> pic & 1)) return 0;
+    if (game_bg_glow_n) life_glow();      /* on every picture */
+    if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] >> pic & 1)) return spark_n;
     if (pic != sky_pic) {
         sky_pic = pic;
         shoot_len = 0;
@@ -1601,12 +1652,47 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
         else if (l->kind == 7) life_ray(v, i, l->tint);
         else if (l->kind == 8) life_glints(v, l->tint);
         else if (l->kind == 9) life_motes(v);
-        else if (nt < TRAFFICS) life_traffic(nt++, v, l->kind, l->tint, tick);
+        else if (nt < TRAFFICS) { spark_hide = nt; life_traffic(nt++, v, l->kind, l->tint, tick); spark_hide = -1; }
     }
     if (shoot_len) sky_star();
     if (game_bg_breath_every > 0) life_breath(tick);
     return spark_n;
 }
+/* for [[backgrounds.hole]] when: pixel x, y lies below the game's own line in its column, i.e. a lit pixel of ink colour
+   ink (0-7) between rows top and bottom above it (Horace and the Spiders: the hills' ridge and ground, drawn as lines
+   that scroll). Each column's first such row is found once a frame, for up to four (top, bottom, ink) */
+int bg_below_ink(int x, int y, int top, int bottom, int ink) {
+    static unsigned stamp[4];
+    static int key[4], n;
+    static uint8_t first[4][256];
+    int k = top | bottom << 8 | ink << 16, i;
+    if (x < 0 || x > 255 || y <= top) return 0;
+    for (i = 0; i < n && key[i] != k; i++) ;
+    if (i == n) {
+        if (n < 4) n++; else i = 3;
+        key[i] = k;
+        stamp[i] = frame_no + 1;
+    }
+    if (stamp[i] != frame_no) {
+        stamp[i] = frame_no;
+        for (int cx = 0; cx < 256; cx++) {
+            int r = 255;
+            for (int ry = top; ry < bottom && ry < 192; ry++)
+                if ((mem[0x4000 | (ry & 0xC0) << 5 | (ry & 7) << 8 | (ry & 0x38) << 2 | cx >> 3] >> (7 - (cx & 7)) & 1)
+                    && (mem[0x5800 + (ry >> 3) * 32 + (cx >> 3)] & 7) == ink) { r = ry; break; }
+            first[i][cx] = (uint8_t)r;
+        }
+        for (int cx = 1; cx < 256; cx++)          /* a column the line does not reach: its neighbour's row */
+            if (first[i][cx] == 255) first[i][cx] = first[i][cx - 1];
+        for (int cx = 254; cx >= 0; cx--)
+            if (first[i][cx] == 255) first[i][cx] = first[i][cx + 1];
+    }
+    return y > first[i][x];
+}
+static uint8_t bg_line[6144];      /* [backgrounds.lines]: the screen's bits the scenery's lines set */
+void bg_line_mark(uint16_t a, uint8_t v) { if (a >= 0x4000 && a < 0x5800) bg_line[a - 0x4000] |= v; }
+void bg_line_clear(void) { memset(bg_line, 0, sizeof bg_line); }
+static const uint8_t *bg_clear;   /* [backgrounds] clear: the pixels clear enough of the drawing this frame */
 static const uint8_t *bg_reach;   /* [backgrounds] fill: the pixels the area's edges reach this frame */
 /* frame pixel x, y shows the background: paper (or border, or ink with game_bg_ink) of a transparent
    colour inside the paper area, or the border with game_bg_border */
@@ -1628,7 +1714,10 @@ static void place_background(void) {   /* after drawing the frame */
     int plain_x = -1, plain_y = -1;   /* the last pixel that showed the picture's own part (not a hole's from) */
     static uint8_t plain[24][32];   /* empty_cells: the cells of one transparent colour this frame */
     const Background *b;
-    VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
+    static VideoPatch patch[VIDEO_PATCHES];   /* [[backgrounds.hole]] from, for video.c */
+    static uint8_t dith[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* [[backgrounds.dither]]: which one, 0 none */
+    static int dith_dx[256], dith_dy[256];   /* each one's place in the picture this frame */
+    int dither = 0;
     static VideoSpark spark[VIDEO_SPARKS];
     static uint8_t lit[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* sparks put in the frame here: where it shows the picture */
     int nspark;
@@ -1725,6 +1814,169 @@ static void place_background(void) {   /* after drawing the frame */
         bg_reach = reach;
     } else
         bg_reach = NULL;
+    if (game_bg_clear) {   /* clear = r: an opening of what shows it, r pixels all round (outside the area counts as showing) */
+        static uint8_t s[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)], e[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+        static uint8_t o[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+        int r = game_bg_clear;
+        for (int y = cy0; y < cy1; y++)
+            for (int x = cx0; x < cx1; x++) s[y * SW + x] = (uint8_t)bg_shows(x, y, qx0, qy0, qx1, qy1, tmask);
+        for (int y = cy0; y < cy1; y++)
+            for (int x = cx0; x < cx1; x++) {
+                int ok = s[y * SW + x];
+                for (int dy = -r; ok && dy <= r; dy++)
+                    for (int dx = -r; ok && dx <= r; dx++) {
+                        int nx = x + dx, ny = y + dy;
+                        if (nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && !s[ny * SW + nx]) ok = 0;
+                    }
+                e[y * SW + x] = (uint8_t)ok;
+            }
+        for (int y = cy0; y < cy1; y++)
+            for (int x = cx0; x < cx1; x++) {
+                int ok = 0;
+                for (int dy = -r; !ok && dy <= r; dy++)
+                    for (int dx = -r; !ok && dx <= r; dx++) {
+                        int nx = x + dx, ny = y + dy;
+                        ok = nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && e[ny * SW + nx];
+                    }
+                o[y * SW + x] = (uint8_t)(ok && s[y * SW + x]);
+            }
+        bg_clear = o;
+    } else
+        bg_clear = NULL;
+    if (game_bg_dither_n) {   /* each 4 x 4 window of one of the patterns (at any phase): its 16 pixels that pattern's */
+        static uint8_t lut[65536], lph[65536], built;   /* the pattern of a 4 x 4 window, and its phase (sx | sy << 2) */
+        static uint8_t dph[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* each pixel's pattern offset (ox | oy << 2) */
+        static uint8_t solid2[256][2];   /* pattern k has 2 x 2 squares of paper [0], of ink [1] */
+        static uint8_t nib[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+        int dx0 = game_bg_dither_area[0] + BORDER, dy0 = game_bg_dither_area[1] + BORDER;
+        int dx1 = dx0 + game_bg_dither_area[2], dy1 = dy0 + game_bg_dither_area[3], r = game_bg_dither_grow;
+        if (dx0 < cx0) dx0 = cx0;
+        if (dy0 < cy0) dy0 = cy0;
+        if (dx1 > cx1) dx1 = cx1;
+        if (dy1 > cy1) dy1 = cy1;
+        if (!built) {
+            for (int k = 0; k < game_bg_dither_n && k < 255; k++)
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++) {
+                        unsigned code = 0, pat = game_bg_dither_pat[k];
+                        for (int yy = 0; yy < 4; yy++) {
+                            unsigned row = pat >> (12 - 4 * ((yy + sy) & 3)) & 15;
+                            row = ((row << sx) | (row >> (4 - sx))) & 15;   /* rotated sx columns */
+                            code = code << 4 | row;
+                        }
+                        lut[code] = (uint8_t)(k + 1), lph[code] = (uint8_t)(sx | sy << 2);
+                    }
+            for (int k = 0; k < game_bg_dither_n && k < 255; k++)
+                for (int yy = 0; yy < 4; yy++)
+                    for (int xx = 0; xx < 4; xx++) {
+                        unsigned p = game_bg_dither_pat[k];
+#define PATBIT(p, x, y) ((p) >> (15 - 4 * ((y) & 3) - ((x) & 3)) & 1)
+                        int c = PATBIT(p, xx, yy);
+                        if (PATBIT(p, xx + 1, yy) == c && PATBIT(p, xx, yy + 1) == c && PATBIT(p, xx + 1, yy + 1) == c) solid2[k][c] = 1;
+                    }
+            built = 1;
+        }
+        dither = 1;
+        for (int k = 0; k < game_bg_dither_n && k < 255; k++) game_bg_dither_from(k, &dith_dx[k], &dith_dy[k]);
+        memset(dith, 0, sizeof dith);
+        for (int y = dy0; y < dy1; y++)
+            for (int x = dx0; x + 3 < dx1; x++) {
+                int n = 0;
+                for (int i = 0; i < 4; i++) n = n << 1 | ((pix[y * SW + x + i] >> 24) != 0xFE);
+                nib[y * SW + x] = (uint8_t)n;
+            }
+        for (int y = dy0; y + 3 < dy1; y++)
+            for (int x = dx0; x + 3 < dx1; x++) {
+                int code = nib[y * SW + x] << 12 | nib[(y + 1) * SW + x] << 8 | nib[(y + 2) * SW + x] << 4 | nib[(y + 3) * SW + x];
+                int k = lut[code], ph = lph[code];
+                if (k) {   /* pixel (X, Y) of it is pattern row (Y + oy) & 3, column (X + ox) & 3 */
+                    int o = ((ph & 3) - x) & 3 | (((ph >> 2) - y) & 3) << 2;
+                    for (int i = 0; i < 16; i++) dith[(y + i / 4) * SW + x + i % 4] = (uint8_t)k, dph[(y + i / 4) * SW + x + i % 4] = (uint8_t)o;
+                }
+            }
+        for (int g = 0; g < r; g++) {   /* the edges, a pixel a round: not the open ground (clear) */
+            for (int y = dy0; y < dy1; y++)
+                for (int x = dx0; x < dx1; x++) {
+                    int at = y * SW + x;
+                    if (dith[at] || (bg_clear && bg_clear[at])) continue;
+                    for (int k = 0; k < 4; k++) {
+                        int nx = x + (k == 0) - (k == 1), ny = y + (k == 2) - (k == 3);
+                        int n = ny * SW + nx, kk, o;
+                        if (nx < dx0 || nx >= dx1 || ny < dy0 || ny >= dy1 || !dith[n] || (dith[n] & 0x80)) continue;
+                        kk = dith[n] - 1, o = dph[n];   /* only a pixel that goes on with the face's own dots: a figure
+                                                           standing on it (its mask, its ink) stops the edge (Ant Attack) */
+                        int c = (pix[at] >> 24) != 0xFE, sq = 0;
+                        if ((int)PATBIT(game_bg_dither_pat[kk], x + (o & 3), y + (o >> 2)) != c) continue;
+                        for (int q = 0; q < 4 && !sq && !solid2[kk][c]; q++) {   /* a square of one colour the face never has:
+                                                                                     a figure's ink (or mask) on it */
+                            int sx = x - (q & 1), sy = y - (q >> 1);
+                            sq = sx >= dx0 && sx + 1 < dx1 && sy >= dy0 && sy + 1 < dy1
+                                 && ((pix[sy * SW + sx] >> 24) != 0xFE) == c && ((pix[sy * SW + sx + 1] >> 24) != 0xFE) == c
+                                 && ((pix[(sy + 1) * SW + sx] >> 24) != 0xFE) == c && ((pix[(sy + 1) * SW + sx + 1] >> 24) != 0xFE) == c;
+                        }
+                        if (sq) continue;
+                        dith[at] = (uint8_t)(dith[n] | 0x80), dph[at] = (uint8_t)o;   /* taken this round: not grown from in it */
+                        break;
+                    }
+                }
+            for (int y = dy0; y < dy1; y++)
+                for (int x = dx0; x < dx1; x++) dith[y * SW + x] &= 0x7F;
+        }
+        for (int y = dy0 + 1; y + 1 < dy1; y++)   /* a speck of ink by a face (1 to 3 pixels: a block's corner where its
+                                                     faces meet): the face's; a figure is more, its legs part of it */
+            for (int x = dx0 + 1; x + 1 < dx1; x++) {
+                int at = y * SW + x, comp[4], nc = 1, from = -1;
+                if (dith[at] || (pix[at] >> 24) == 0xFE) continue;
+                comp[0] = at;
+                for (int i = 0; i < nc && nc <= 3; i++)
+                    for (int k = 0; k < 9 && nc <= 3; k++) {
+                        int n = comp[i] + (k / 3 - 1) * SW + k % 3 - 1, seen = 0, nx = n % SW, ny = n / SW;
+                        if (nx < dx0 || nx >= dx1 || ny < dy0 || ny >= dy1) { nc = 4; break; }   /* at the area's edge: leave */
+                        if (dith[n]) { from = n; continue; }
+                        if ((pix[n] >> 24) == 0xFE) continue;
+                        for (int j = 0; j < nc; j++) seen |= comp[j] == n;
+                        if (!seen) comp[nc++] = n;
+                    }
+                if (nc <= 3 && from >= 0)
+                    for (int j = 0; j < nc; j++) dith[comp[j]] = dith[from], dph[comp[j]] = dph[from];
+            }
+    }
+    static uint8_t edgec[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
+    int edged = game_bg_edge[2] > 0;
+    if (edged) {   /* paper with ink among its 8 neighbours */
+        int ex0 = game_bg_edge[0] + BORDER, ey0 = game_bg_edge[1] + BORDER, ex1 = ex0 + game_bg_edge[2], ey1 = ey0 + game_bg_edge[3];
+        memset(edgec, 0, sizeof edgec);
+        for (int y = ey0 > 1 ? ey0 : 1; y < ey1 && y < SH - 1; y++)
+            for (int x = ex0 > 1 ? ex0 : 1; x < ex1 && x < SW - 1; x++) {
+                int at = y * SW + x, n = 0;
+                if ((pix[at] >> 24) != 0xFE) continue;
+                for (int k = 0; k < 9 && !n; k++) n = k != 4 && (pix[at + (k / 3 - 1) * SW + k % 3 - 1] >> 24) != 0xFE;
+                edgec[at] = (uint8_t)n;
+            }
+    }
+    static uint8_t textc[24][32];
+    int text = game_bg_text[2] > 0;
+    if (text) {   /* the font's characters (not the space) and the spaces between two on a row */
+        int font = (mem[0x5C36] | mem[0x5C37] << 8) + 256;
+        memset(textc, 0, sizeof textc);
+        for (int cy = game_bg_text[1] >> 3; cy < (game_bg_text[1] + game_bg_text[3]) >> 3 && cy < 24; cy++)
+            for (int cx = game_bg_text[0] >> 3, last = -1; cx < (game_bg_text[0] + game_bg_text[2]) >> 3 && cx < 32; cx++) {
+                uint8_t b[8];
+                int any = 0, is = 0;
+                for (int r = 0; r < 8; r++) {
+                    const uint32_t *q = &pix[(BORDER + cy * 8 + r) * SW + BORDER + cx * 8];
+                    int v = 0;
+                    for (int i = 0; i < 8; i++) v = v << 1 | ((q[i] >> 24) != 0xFE);
+                    b[r] = (uint8_t)v, any |= v;
+                }
+                if (!any) continue;   /* a space: only between two characters */
+                for (int ch = 1; ch < 96 && !is; ch++) is = !memcmp(b, &mem[(font + ch * 8) & 0xFFFF], 8);
+                if (is) {
+                    for (int k = last + 1; last >= 0 && k <= cx; k++) textc[cy][k] = 1;
+                    textc[cy][cx] = 1, last = cx;
+                } else last = -1;   /* something else between: not one message */
+            }
+    }
     if ((cells = game_bg_empty_cells()))   /* empty_cells: only a cell of one colour, ink or paper (nothing drawn in it:
                                               Saboteur II fills its tunnels' rock with black ink), of a transparent one */
         for (int cy = 0; cy < 24; cy++)
@@ -1743,6 +1995,13 @@ static void place_background(void) {   /* after drawing the frame */
             uint32_t *p = &pix[y * SW + x];
             int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192;
             int fill = 0;
+            if (game_bg_lines && !in_border && (*p >> 24) != 0xFE) {   /* a line's pixel, still ink: its colour dimmed */
+                int sx = x - BORDER, sy = y - BORDER;
+                if (bg_line[((sy & 0xC0) << 5 | (sy & 7) << 8 | (sy & 0x38) << 2) + (sx >> 3)] & (0x80 >> (sx & 7))) {
+                    uint32_t o = *p, k = (uint32_t)game_bg_line_dim;
+                    *p = 0xFF000000 | ((o >> 16 & 255) * k / 100) << 16 | ((o >> 8 & 255) * k / 100) << 8 | (o & 255) * k / 100;
+                }
+            }
             if (solid_any && !in_border) {
                 int sx = x - BORDER, sy = y - BORDER, at = sx >> 3, bit = 0x80 >> (sx & 7), ink = (*p >> 24) != 0xFE;
                 int under = solid_now.under[sy][at] & bit;
@@ -1761,6 +2020,14 @@ static void place_background(void) {   /* after drawing the frame */
                              : bg_shows(x, y, qx0, qy0, qx1, qy1, tmask), hx = 0, hy = 0;
             int hole = show && !in_border ? game_bg_hole(x - BORDER, y - BORDER, &hx, &hy) : 0;
             if (show && bg_reach && !bg_reach[y * SW + x] && hole != 3 && hole != 2) show = 0;   /* 3 and 2 (from): show anyway */
+            if (show && bg_clear && !bg_clear[y * SW + x] && hole != 3 && hole != 2) show = 0;
+            int tc = text && !in_border && textc[(y - BORDER) >> 3][(x - BORDER) >> 3];
+            if (tc) show = 0;   /* a message's cell: its own paper */
+            if (edged && edgec[y * SW + x]) show = 0;   /* paper by ink: the outline */
+            if (dither && dith[y * SW + x] && !in_border && !tc) {   /* a face of the dots: its own picture */
+                int k = dith[y * SW + x] - 1;
+                show = 1, hole = 2, hx = dith_dx[k], hy = dith_dy[k];
+            }
             if (show) {
                 int u = ((int)(bg_x + 0.5f) + x - ax) % sw, v = (int)(bg_y + 0.5f) + y - ay;
                 if (game_bg_moves) {   /* turned round the area's centre (rx, ry from it), wrapping both ways */
@@ -3231,6 +3498,7 @@ void frame_end(void) {
         wav_bytes += sizeof buf;
         if (frame_no >= test_frames) { wav_header(); fclose(wav_out); }
     }
+    if (test_frames && shot_from && frame_no >= shot_from && frame_no < shot_frame) render();
     if (test_frames && (frame_no == shot_frame || (shot_every && frame_no % shot_every == 0))) {
         int on = clash_on;   /* same frame, original and fixed colours */
         char orig[32], fix[32];
@@ -3448,6 +3716,7 @@ int main(int argc, char **argv) {
             shot_frame = (unsigned)atoi(argv[++i]);
             shot_prefix = argv[++i];
         }
+        else if (!strcmp(argv[i], "--shot-from") && i + 1 < argc) shot_from = (unsigned)atoi(argv[++i]);
         else if (!strcmp(argv[i], "--shot-every") && i + 2 < argc) {
             shot_every = (unsigned)atoi(argv[++i]);
             shot_prefix = argv[++i];

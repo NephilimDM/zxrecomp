@@ -67,6 +67,7 @@
     { "id": "fantasyworlddizz", "name": "Fantasy World Dizzy", "args": ["--select", "fantasyworlddizzy"] },
     { "id": "tll", "name": "Tornado Low Level", "args": ["--select", "tll"] },
     { "id": "trashman", "name": "Trashman", "args": ["--select", "trashman"] },
-    { "id": "travelwithtrashm", "name": "Travel with Trashman", "args": ["--select", "travelwithtrashman"] }
+    { "id": "travelwithtrashm", "name": "Travel with Trashman", "args": ["--select", "travelwithtrashman"] },
+    { "id": "horacespiders", "name": "Horace and the Spiders", "args": ["--select", "horacespiders"] }
   ]
 }
