@@ -99,7 +99,7 @@ void bg_move(double turn, double dx, double dy);   /* move_at: turn radians roun
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
 extern const int game_bg_sky[7];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
     seconds (0: none); how light the sky may be there (0-255); the pictures with it (bits); the rows it falls to, with a flash (0: it burns out) */
-typedef struct { unsigned char kind, tint; float v[6]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes (recomp.py life_of, spectrum.c) */
+typedef struct { unsigned char kind, tint; float v[7]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes, fireflies, shine, drip (recomp.py life_of, spectrum.c); v[6]: a lamp's pictures */
 extern const BgLife game_bg_life[];
 extern const int game_bg_life_n;
 int game_bg_traffic_behind(int n, int pic, float x, float y);   /* [backgrounds] traffic n's behind: hidden at this picture

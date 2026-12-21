@@ -1534,6 +1534,61 @@ static void life_motes(const float *v) {   /* specks hanging in the water, neare
         spark((float[4]){ x + bg_x, y + bg_y, .9f + .5f * hash3(i, 5, 0, 9), l }, 0);
     }
 }
+/* fireflies in v[0], v[1], v[2] wide, v[3] high, v[4] of them, on the pictures in v[5]'s bits (0: all): each lingers round
+   a place that slowly moves, on small loops of its own; dark most of the time, now and then a soft flash, rising a little
+   while it lasts (the user: "le lucciole col loro tipico andamento") */
+static void life_fireflies(const float *v, int tint) {
+    float t = (float)frame_no / 50;
+    if (v[5] != 0 && !((unsigned)v[5] >> sky_pic & 1)) return;
+    for (int i = 0; i < (int)v[4]; i++) {
+        float a = hash3(i, 1, 0, 53), b = hash3(i, 2, 0, 53), c = hash3(i, 3, 0, 53), d = hash3(i, 4, 0, 53);
+        float period = 5.5f + 4 * c, s = t + d * period;   /* the sum first: TinyCC 0.9.27 made fmod(t + d * period, period) 0, none lit */
+        float u = (float)fmod(s, period), k = (float)floor(s / period);
+        float lit = u < .6f ? u / .6f : u < 2.2f ? 1 : u < 3.4f ? 1 - (u - 2.2f) / 1.2f : 0, x, y;   /* about 3 s (the user: "devono durare di più") */
+        if (lit <= 0 || hash3(i, (int)k, 5, 53) < .2f) continue;    /* dark; and now and then a flash left out */
+        x = v[0] + v[2] * (.5f + .42f * (float)sin(t * (.009f + .006f * a) + a * 40))
+            + 13 * (float)sin(t * (.45f + .2f * b) + c * 40) + 6 * (float)sin(t * (1.2f + .4f * c) + a * 40);
+        y = v[1] + v[3] * (.5f + .38f * (float)sin(t * (.008f + .006f * b) + b * 40))
+            + 8 * (float)sin(t * (.55f + .2f * d) + d * 40) + 3 * (float)sin(t * (1.6f + .5f * a) + b * 40)
+            - (u < 3.4f ? u * 1.2f : 0);                              /* up while it glows */
+        lit *= lit;
+        spark((float[4]){ x, y, .8f, .95f * lit }, tint == 3 ? 1 : tint);   /* the core a warmer yellow, the glow green */
+        spark((float[4]){ x, y, 2.6f, .32f * lit }, tint);
+        spark((float[4]){ x, y, 6.5f, .08f * lit }, tint);
+    }
+}
+/* a crystal's shine at v[0], v[1], v[2] its radius, on the pictures in v[3]'s bits (0: all): all of it glows, swelling and
+   fading in a slow beat (the user, the Uranium Workings: "un cristallo verde luccicante"; "più luminosi nel complesso,
+   no dei punti all'interno"; "un po' di meno e più pulsante"; "nel punto minimo devono essere spenti": the picture's
+   crystal is painted unlit, all its light is this, none at the bottom of the beat) */
+static void life_shine(const float *v, int tint) {
+    float t = (float)frame_no / 50, f = .5f + .5f * (float)sin(t * 6.28319f / 2.4f);
+    if (v[3] != 0 && !((unsigned)v[3] >> sky_pic & 1)) return;
+    f = f * (float)sqrt(f);       /* longer dim, a rounder peak */
+    spark((float[4]){ v[0], v[1], v[2] * 1.3f, .5f * f }, tint);
+    spark((float[4]){ v[0], v[1], v[2] * 3.2f, .14f * f }, tint);
+}
+/* a drop of water from v[0], v[1] (a pipe's mouth, the roof) down to v[2], one every v[3] seconds, on the pictures in
+   v[4]'s bits (0: all): it swells where it hangs, falls faster and faster, and splashes (the user, Eugene's Lair: "delle
+   gocce d'acqua che cadono dal soffitto"). Pulled at 160 pixels a second a second: a little more than Willy's world */
+static void life_drip(const float *v, int tint) {
+    float t = (float)frame_no / 50 + v[0] * .37f, u = (float)fmod(t, v[3]), drop = (float)sqrt(2 * (v[2] - v[1]) / 160), grow = v[3] - drop - .4f;
+    if (v[4] != 0 && !((unsigned)v[4] >> sky_pic & 1)) return;
+    if (grow < .3f) grow = .3f;
+    if (u < grow) {         /* hanging, swelling */
+        float s = u / grow;
+        spark((float[4]){ v[0], v[1] + s * .8f, .45f + .45f * s, .15f + .4f * s * s }, tint);
+    } else if ((u -= grow) < drop) {     /* falling: a short streak behind it */
+        float y = v[1] + 80 * u * u, back = 160 * u * .03f;
+        spark((float[4]){ v[0], y, .75f, .6f }, tint);
+        spark((float[4]){ v[0], y - back * .5f, .55f, .3f }, tint);
+        spark((float[4]){ v[0], y - back, .45f, .14f }, tint);
+    } else if ((u -= drop) < .35f) {     /* the splash: a ring and two droplets thrown out */
+        float f = 1 - u / .35f;
+        spark((float[4]){ v[0], v[2], .6f + u * 6, .3f * f }, tint);
+        for (int i = -1; i < 2; i += 2) spark((float[4]){ v[0] + i * 9 * u, v[2] - .5f - 14 * u + 60 * u * u, .5f, .5f * f }, tint);
+    }
+}
 /* [backgrounds] breath: a puff of bubbles now and then from a place of the game's (the diver's mouth), rising, growing, swaying */
 #define BUBBLES 40
 static void life_breath(int tick) {
@@ -1643,8 +1698,9 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     for (int i = 0; i < game_bg_life_n; i++) {
         const BgLife *l = &game_bg_life[i];
         const float *v = l->v;
-        if (l->kind == 0) {             /* a lamp: x, y, radius; on so long every so long; after */
+        if (l->kind == 0) {             /* a lamp: x, y, radius; on so long every so long; after; on the pictures in v[6]'s bits (0: all) */
             float t = (float)fmod(frame_no / 50.0 + v[5], v[3]), f = t < v[4] ? (float)sin(t * 3.14159f / v[4]) : 0;
+            if (v[6] != 0 && !((unsigned)v[6] >> sky_pic & 1)) continue;
             f = (float)sqrt(f > 0 ? f : 0);
             spark((float[4]){ v[0], v[1], v[2], f * .9f }, l->tint);
             spark((float[4]){ v[0], v[1], v[2] * 2.6f, f * .22f }, l->tint);
@@ -1652,6 +1708,9 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
         else if (l->kind == 7) life_ray(v, i, l->tint);
         else if (l->kind == 8) life_glints(v, l->tint);
         else if (l->kind == 9) life_motes(v);
+        else if (l->kind == 10) life_fireflies(v, l->tint);
+        else if (l->kind == 11) life_shine(v, l->tint);
+        else if (l->kind == 12) life_drip(v, l->tint);
         else if (nt < TRAFFICS) { spark_hide = nt; life_traffic(nt++, v, l->kind, l->tint, tick); spark_hide = -1; }
     }
     if (shoot_len) sky_star();
@@ -3634,6 +3693,11 @@ int rzx_irq(uint16_t ret) {
         if (IM == 2) { pc = rd16((uint16_t)(rI << 8 | 0xFF)); T += 19; } else { pc = 0x38; T += 13; }
     }
     rzx_frame_end();
+    if (state_req) {   /* --save-at in a replay: a state as a played game's at its frame's end, its next frame from here */
+        next_int = T + FRAME_T;
+        state_do(taken ? pc : ret);
+        next_int = 0;
+    }
     int fc = rzx_next();
     if (fc < 0) {   /* the recording is over: the run ends here, its sound and pictures written */
         printf("rzx: the recording ends at frame %u\n", frame_no);

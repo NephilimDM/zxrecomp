@@ -1613,12 +1613,18 @@ TRAFFIC = ['helicopter', 'ship', 'satellite', 'birds']
 
 
 def life_of(bg):
-    """The lights of [backgrounds] as spectrum.c's BgLife: (kind, tint, six numbers) each."""
+    """The lights of [backgrounds] as spectrum.c's BgLife: (kind, tint, six numbers, a lamp seven: its pictures) each."""
     def tint(d, usual):
         if d.get('colour', usual) not in TINTS:
             sys.exit(f'[[backgrounds.*]] colour: {d["colour"]!r}: one of {", ".join(TINTS)}')
         return TINTS.index(d.get('colour', usual))
-    out = [(0, tint(d, 'red'), (d['x'], d['y'], d.get('radius', 1.6), d.get('every', 1.6), d.get('on', 0.4), d.get('after', 0))) for d in bg.get('lamp', [])]
+
+    def pics(d, what):   # pictures: which, by select's number, all if left out; bits in a float, exact to 24
+        if not all(0 <= p < 24 for p in d.get('pictures', [])):
+            sys.exit(f'[[backgrounds.{what}]] pictures: {d["pictures"]}: picture numbers, 0-23')
+        return sum(1 << p for p in set(d.get('pictures', [])))
+    out = [(0, tint(d, 'red'), (d['x'], d['y'], d.get('radius', 1.6), d.get('every', 1.6), d.get('on', 0.4), d.get('after', 0), pics(d, 'lamp')))
+           for d in bg.get('lamp', [])]
     for d in bg.get('beam', []):   # a lighthouse's turns all round, raised by tilt degrees; with from, to (degrees, 0 right, 90 up) it swings
         out.append((2 if 'from' in d else 1, tint(d, 'yellow'), (d['x'], d['y'], d['length'], d['every'], d.get('from', d.get('tilt', 0)), d.get('to', 0))))
     for d in bg.get('traffic', []):
@@ -1629,6 +1635,13 @@ def life_of(bg):
     out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'])) for d in bg.get('ray', [])]
     out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0)) for d in bg.get('glints', [])]
     out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0))] if 'motes' in bg else []
+    # in a cave (Manic Miner): fireflies wandering about, a flash now and then; a crystal's shine; drops of water
+    out += [(10, tint(d, 'green'), (d['x'], d['y'], d['w'], d['h'], d['count'], pics(d, 'fireflies'))) for d in bg.get('fireflies', [])]
+    out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), 0, 0)) for d in bg.get('shine', [])]
+    for d in bg.get('drip', []):   # drops of water from x, y down to to, one every so many seconds
+        if not d['to'] > d['y']:
+            sys.exit(f'[[backgrounds.drip]] to: {d["to"]}: below y, {d["y"]}')
+        out.append((12, tint(d, 'white'), (d['x'], d['y'], d['to'], d.get('every', 3), pics(d, 'drip'), 0)))
     return out
 
 
