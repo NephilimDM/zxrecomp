@@ -91,6 +91,7 @@ static uint8_t drawn[768];
 static unsigned shot_frame, shot_every, shot_from;   /* --shot N PREFIX: frame N as PREFIX-orig.bmp and PREFIX-fix.bmp;
                                              --shot-every N PREFIX: every Nth frame, PREFIX-<frame>-orig.bmp...;
                                              --shot-from M: frames M to N drawn too, unsaved (the scene's birds fly) */
+static unsigned save_at;   /* --save-at F (test runs): a state saved at frame F's end, in the slot (--load-state's, else 1) */
 static const char *shot_prefix;
 static FILE *test_in;
 static FILE *pad_in;        /* --pad FILE (test runs): the controller instead of the keys: an XINPUT_GAMEPAD (12 bytes) a frame */
@@ -777,7 +778,9 @@ void screen_write(uint16_t a, uint8_t v) {
         return;
     }
     if (report) { report_write(a, v); return; }
-    if ((test_frames && !shot_frame && !shot_every) || !game_clash) return;
+    /* test runs keep no colours (faster), but those that shoot frames or save a state: its colours go in it (a slot saved
+       without them showed Sabre Wulf's plants black with the fix on, until the next screen) */
+    if ((test_frames && !shot_frame && !shot_every && !save_at) || !game_clash) return;
     if (a < 0x5800) {
         int y = ((a >> 5) & 0xC0) | ((a >> 8) & 7) | ((a >> 2) & 0x38), p = y * 256 + (a & 31) * 8;
         int c = (y >> 3) * 32 + (a & 31);
@@ -3364,7 +3367,6 @@ static void save_bmp(const char *suffix) {
  * game or release is refused), the size of what follows; the registers; then each block of state_blocks as it is in
  * memory. A new file renamed over the old one, never half written. */
 static uint8_t *read_file(const char *path, long *len);
-static unsigned save_at;   /* --save-at F (test runs): a state saved at frame F's end, in the slot (--load-state's, else 1) */
 static unsigned music_at;   /* --music-at F NAME (test runs): the Music option to NAME (beeper, synth, ay) at frame F, as F7 */
 static int peek_at = -1;   /* --peek ADDR (test runs): a line "peek <frame> <byte>" each frame (a game's room, for its pictures) */
 static char music_to[8];
@@ -3825,7 +3827,7 @@ int main(int argc, char **argv) {
         if (T >= next_int + INT_LEN) next_int += FRAME_T;
     }
     if (rzx_on) next_int = 0;   /* a replay's frames end by R count (rzx_irq) */
-    if ((!test_frames || shot_frame || shot_every) && !loaded)
+    if ((!test_frames || shot_frame || shot_every || save_at) && !loaded)
         for (int c = 0; c < 768; c++) colour_cell(c, mem[0x5800 + c]);   /* clash fix starts from the initial screen */
     if (test_frames && (shot_frame || shot_every)) load_backgrounds();   /* --bg in shots: at the Spectrum's resolution */
     if (border_arg >= 0) border_px = border_arg;   /* shots too */
