@@ -994,6 +994,8 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            # [[backgrounds.lamp]], beam, traffic: lights of the scene in the picture (Saboteur's lighthouse)
            'const BgLife game_bg_life[] = {' + (', '.join(f'{{{k}, {t}, {{{", ".join(f"{float(x)}f" for x in v)}}}}}' for k, t, v in life_of(bg)) or '{0}') + '};',
            f'const int game_bg_life_n = {len(life_of(bg))};',
+           # when = "C expression" on a light or an effect (a room number: mem[0x8420] == 33): it only runs then
+           'int game_bg_life_when(int i) { switch (i) { ' + ' '.join(f'case {i}: return ({w});' for i, w in enumerate(life_whens(bg)) if w != '1') + ' } return 1; }',
            # traffic's behind: a C expression of pic, x, y (picture pixels) where it passes behind the picture's own things
            'int game_bg_traffic_behind(int n, int pic, float x, float y) { (void)pic; (void)x; (void)y; switch (n) { '
            + ' '.join(f'case {i}: return {d["behind"]};' for i, d in enumerate(bg.get('traffic', [])) if 'behind' in d) + ' } return 0; }',
@@ -1616,6 +1618,13 @@ TINTS = ['white', 'yellow', 'red', 'green', 'dark']   # video.c's video_tint
 TRAFFIC = ['helicopter', 'ship', 'satellite', 'birds']
 
 
+def life_whens(bg):
+    """Each entry of life_of's `when` (a C expression, 1: always), in its order."""
+    w = [str(d.get('when', '1')) for k in ('lamp', 'beam', 'traffic', 'ray', 'glints') for d in bg.get(k, [])]
+    w += [str(bg.get('motes_when', '1'))] if 'motes' in bg else []
+    return w + [str(d.get('when', '1')) for k in ('fireflies', 'shine', 'drip') for d in bg.get(k, [])]
+
+
 def life_of(bg):
     """The lights of [backgrounds] as spectrum.c's BgLife: (kind, tint, six numbers, a lamp seven: its pictures) each."""
     def tint(d, usual):
@@ -1634,11 +1643,11 @@ def life_of(bg):
     for d in bg.get('traffic', []):
         if d['kind'] not in TRAFFIC:
             sys.exit(f'[[backgrounds.traffic]] kind: {d["kind"]!r}: one of {", ".join(TRAFFIC)}')
-        out.append((3 + TRAFFIC.index(d['kind']), tint(d, 'dark'), (*d['y'], *d['every'], d['speed'], d.get('count', 0))))
+        out.append((3 + TRAFFIC.index(d['kind']), tint(d, 'dark'), (*d['y'], *d['every'], d['speed'], d.get('count', 0), pics(d, 'traffic'))))
     # under water (Scuba Dive): sunbeams swaying from the surface, its glints, specks drifting in the window
-    out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'])) for d in bg.get('ray', [])]
-    out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0)) for d in bg.get('glints', [])]
-    out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0))] if 'motes' in bg else []
+    out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'], pics(d, 'ray'))) for d in bg.get('ray', [])]
+    out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0, pics(d, 'glints'))) for d in bg.get('glints', [])]
+    out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0, sum(1 << p for p in set(bg.get('motes_pictures', [])))))] if 'motes' in bg else []   # motes_pictures: which
     # in a cave (Manic Miner): fireflies wandering about, a flash now and then; a crystal's shine; drops of water
     out += [(10, tint(d, 'green'), (d['x'], d['y'], d['w'], d['h'], d['count'], pics(d, 'fireflies'))) for d in bg.get('fireflies', [])]
     out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), 0, 0)) for d in bg.get('shine', [])]

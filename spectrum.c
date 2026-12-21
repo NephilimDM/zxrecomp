@@ -934,7 +934,7 @@ void cells_draw(uint16_t scr, uint16_t att, uint8_t v) {   /* byte v of a cell's
  * at the edges) and the picture glides there (parallax). It is drawn at the image's resolution
  * under GLSL shaders (Pixel), at the Spectrum's under slang presets and GDI. */
 typedef struct { uint32_t *img, *small; int w, h; } Background;   /* small: game_bg_size pixels */
-#define MAXBG 32
+#define MAXBG 96   /* Jet Set Willy: a picture for each of its 61 rooms and its themes */
 static Background bgs[MAXBG];
 static int bg_on, bg_last = -1;
 static float bg_x, bg_y;
@@ -1701,6 +1701,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     for (int i = 0; i < game_bg_life_n; i++) {
         const BgLife *l = &game_bg_life[i];
         const float *v = l->v;
+        if (!game_bg_life_when(i)) continue;
         if (l->kind == 0) {             /* a lamp: x, y, radius; on so long every so long; after; on the pictures in v[6]'s bits (0: all) */
             float t = (float)fmod(frame_no / 50.0 + v[5], v[3]), f = t < v[4] ? (float)sin(t * 3.14159f / v[4]) : 0;
             if (v[6] != 0 && !((unsigned)v[6] >> sky_pic & 1)) continue;
@@ -1708,6 +1709,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
             spark((float[4]){ v[0], v[1], v[2], f * .9f }, l->tint);
             spark((float[4]){ v[0], v[1], v[2] * 2.6f, f * .22f }, l->tint);
         } else if (l->kind < 3) life_beam(v, l->kind, l->tint);
+        else if (l->kind != 10 && l->kind != 11 && l->kind != 12 && v[6] != 0 && !((unsigned)v[6] >> sky_pic & 1)) continue;   /* traffic, ray, glints, motes: on the pictures in v[6]'s bits (0: all) */
         else if (l->kind == 7) life_ray(v, i, l->tint);
         else if (l->kind == 8) life_glints(v, l->tint);
         else if (l->kind == 9) life_motes(v);

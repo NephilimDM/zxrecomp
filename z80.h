@@ -103,6 +103,7 @@ extern const int game_bg_sky[7];            /* [backgrounds.sky]: how many of th
 typedef struct { unsigned char kind, tint; float v[7]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes, fireflies, shine, drip (recomp.py life_of, spectrum.c); v[6]: a lamp's pictures */
 extern const BgLife game_bg_life[];
 extern const int game_bg_life_n;
+int game_bg_life_when(int i);   /* [backgrounds] when: entry i runs only while it holds (1: always) */
 int game_bg_traffic_behind(int n, int pic, float x, float y);   /* [backgrounds] traffic n's behind: hidden at this picture
     pixel of picture pic (something nearer painted there: Bruce Lee's pagoda) */
 typedef struct { unsigned char ink, tint; float w0, w1, h0, h1, ax, ay, r; } BgGlow;   /* [[backgrounds.glow]]: a halo behind each
