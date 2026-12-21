@@ -1760,6 +1760,7 @@ static int bg_shows(int x, int y, int qx0, int qy0, int qx1, int qy1, int tmask)
     int in_border = x < BORDER || x >= BORDER + 256 || y < BORDER || y >= BORDER + 192, show = 0;
     if ((v >> 24) != 0xFE && !game_bg_ink(x - BORDER, y - BORDER)) return 0;   /* only paper (and border) shows it */
     if (in_border && game_bg_border) return 1;
+    if (y - BORDER >= game_bg_panel[0]) tmask = game_bg_panel[1];   /* [backgrounds] panel */
     if (x >= qx0 && x < qx1 && y >= qy0 && y < qy1)
         for (int c = 0; c < 8; c++) show |= (tmask >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8]);
     return show;
@@ -2046,7 +2047,8 @@ static void place_background(void) {   /* after drawing the frame */
                 for (int r = 0; r < 8 && one; r++)
                     for (int c = 0; c < 8 && one; c++)
                         one = (q[r * SW + c] | 0xFF000000) == c0;
-                for (int c = 0; one && c < 8; c++) t |= (tmask >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8]);
+                for (int c = 0, m = cy * 8 >= game_bg_panel[0] ? game_bg_panel[1] : tmask; one && c < 8; c++)
+                    t |= (m >> c & 1) && (c0 == palette[c] || c0 == palette[c + 8]);
                 plain[cy][cx] = (uint8_t)(one && t);
             }
     for (int y = cy0; y < cy1; y++)

@@ -66,6 +66,7 @@ int game_bg_transparent(void);               /* colours 0-7 (bit c) that show th
 int game_background(void);                   /* image for this frame, 0-based; -1 none */
 extern const int game_bg_area[4];            /* the picture's window: x, y, w, h in screen pixels (the border is outside 0-255 x 0-191) */
 extern const int game_bg_paper[4];           /* where paper of the transparent colours shows it ([backgrounds] area) */
+extern const int game_bg_panel[2];           /* [backgrounds] panel: from screen row [0] down, the colours [1] (bit c) show it instead */
 int game_bg_ink(int x, int y);                /* [backgrounds] ink: ink of the transparent colours shows it too (there) */
 extern const int game_bg_border;             /* [backgrounds] border: the border inside the window shows it, whatever its colour */
 extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */

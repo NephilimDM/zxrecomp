@@ -944,6 +944,10 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'int game_background(void) {{ return {bg.get("select", "0") if bg else "-1"}; }}',
            f'const int game_bg_area[4] = {{{", ".join(map(str, area))}}};',
            f'const int game_bg_paper[4] = {{{", ".join(map(str, paper))}}};',
+           # panel = { y, transparent = [colours] }: from screen row y down these colours show it instead (Manic Miner's
+           # score: its black under a cavern of another colour)
+           f'const int game_bg_panel[2] = {{{bg.get("panel", {}).get("y", 1000)}, '
+           f'{sum(1 << (c & 7) for c in set(bg.get("panel", {}).get("transparent", [0])))}}};',
            f'const int game_bg_border = {int(bool(bg.get("border")))};',
            # ink: true, or a C expression of the screen pixel x, y (Bruce Lee: the mountains' rows only)
            f'int game_bg_ink(int x, int y) {{ (void)x; (void)y; return {bg["ink"] if isinstance(bg.get("ink"), str) else int(bool(bg.get("ink")))}; }}',
