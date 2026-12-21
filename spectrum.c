@@ -1256,46 +1256,80 @@ static int qoi_decode(const uint8_t *q, long len, Background *b) {
     }
     return 1;
 }
-static void load_backgrounds(void) {
-    char path[MAX_PATH];
-    int sw = game_bg_size[0], sh = game_bg_size[1], count;
-    long len;
-    uint8_t *d;
+/* The pictures are read from the .zxbg when wanted (the user, 2026-12-21, for the Shield: "Mi preoccupa su Shield", with
+   Jet Set Willy's 61 rooms at 4x: 2 MB each), at most BG_CACHE kept decoded: the least lately used goes for a new one */
+#define BG_CACHE 8
+static char bg_path[MAX_PATH];
+static long bg_off[MAXBG + 1];   /* each picture's place in the file; the last, the file's end */
+static int bg_count;
+static unsigned bg_used[MAXBG], bg_clock, bg_stamp[MAXBG], bg_stamps;   /* stamp: a new decoding (video.c's texture follows it) */
+static void bg_small(Background *b) {   /* small: the average of the image pixels under each Spectrum pixel */
+    int sw = game_bg_size[0], sh = game_bg_size[1];
+    for (int y = 0; y < sh; y++)
+        for (int x = 0; x < sw; x++) {
+            int x0 = x * b->w / sw, x1 = (x + 1) * b->w / sw, y0 = y * b->h / sh, y1 = (y + 1) * b->h / sh, n;
+            unsigned r = 0, g = 0, bl = 0;
+            if (x1 == x0) x1++;
+            if (y1 == y0) y1++;
+            for (int v = y0; v < y1; v++)
+                for (int u = x0; u < x1; u++) {
+                    uint32_t c = b->img[v * b->w + u];
+                    r += c >> 16 & 255; g += c >> 8 & 255; bl += c & 255;
+                }
+            n = (x1 - x0) * (y1 - y0);
+            b->small[y * sw + x] = 0xFF000000 | (r / n) << 16 | (g / n) << 8 | bl / n;
+        }
+}
+static int bg_get(int i) {   /* picture i decoded: 1; read from the file if it is not */
+    Background *b;
     FILE *f;
-    video_own_file(".zxbg", "backgrounds.zxbg", path);
-    if (!game_backgrounds || !(f = fopen(path, "rb"))) return;
+    uint8_t *d;
+    long len;
+    int n = 0, old = -1;
+    if (i < 0 || i >= bg_count) return 0;
+    b = &bgs[i];
+    if (b->img) { bg_used[i] = ++bg_clock; return 1; }
+    for (int k = 0; k < bg_count; k++)
+        if (bgs[k].img) { n++; if (old < 0 || bg_used[k] < bg_used[old]) old = k; }
+    if (n >= BG_CACHE && old >= 0) { free(bgs[old].img); free(bgs[old].small); bgs[old].img = bgs[old].small = NULL; }
+    len = bg_off[i + 1] - bg_off[i];
+    if (len <= 22 || !(f = fopen(bg_path, "rb"))) return 0;
+    d = malloc((size_t)len);
+    if (!d || fseek(f, bg_off[i], SEEK_SET) || fread(d, 1, (size_t)len, f) != (size_t)len || !qoi_decode(d, len, b)) {
+        fclose(f); free(d); free(b->img); b->img = NULL; return 0;
+    }
+    fclose(f);
+    free(d);
+    if (!(b->small = malloc((size_t)game_bg_size[0] * game_bg_size[1] * 4))) { free(b->img); b->img = NULL; return 0; }
+    bg_small(b);
+    bg_used[i] = ++bg_clock;
+    bg_stamp[i] = ++bg_stamps;
+    return 1;
+}
+static void load_backgrounds(void) {   /* the file's index only: where each picture is */
+    uint8_t h[8 + 4 * MAXBG];
+    long len;
+    int count;
+    FILE *f;
+    video_own_file(".zxbg", "backgrounds.zxbg", bg_path);
+    if (!game_backgrounds || !(f = fopen(bg_path, "rb"))) return;
     fseek(f, 0, SEEK_END);
     len = ftell(f);
     fseek(f, 0, SEEK_SET);
-    d = len > 8 ? malloc((size_t)len) : NULL;
-    if (!d || fread(d, 1, (size_t)len, f) != (size_t)len || memcmp(d, "ZXBG", 4) || (d[4] | d[5] << 8) != 1) {
-        fclose(f);
-        free(d);
-        return;
-    }
+    if (len < 8 || fread(h, 1, 8, f) != 8 || memcmp(h, "ZXBG", 4) || (h[4] | h[5] << 8) != 1) { fclose(f); return; }
+    count = h[6] | h[7] << 8;
+    if (count > MAXBG) count = MAXBG;
+    if (count > game_backgrounds) count = game_backgrounds;
+    if (fread(h + 8, 4, (size_t)count, f) != (size_t)count) { fclose(f); return; }
     fclose(f);
-    count = d[6] | d[7] << 8;
-    for (int i = 0; i < count && i < game_backgrounds && i < MAXBG && 12 + 4 * i <= len; i++) {
-        Background *b = &bgs[i];
-        long o = (long)(d[8 + 4 * i] | d[9 + 4 * i] << 8 | d[10 + 4 * i] << 16 | (uint32_t)d[11 + 4 * i] << 24);
-        if (o >= len || !qoi_decode(d + o, len - o, b)) continue;
-        if (!(b->small = malloc((size_t)sw * sh * 4))) { free(b->img); b->img = NULL; continue; }
-        for (int y = 0; y < sh; y++)   /* small: average of the image pixels under each Spectrum pixel */
-            for (int x = 0; x < sw; x++) {
-                int x0 = x * b->w / sw, x1 = (x + 1) * b->w / sw, y0 = y * b->h / sh, y1 = (y + 1) * b->h / sh, n;
-                unsigned r = 0, g = 0, bl = 0;
-                if (x1 == x0) x1++;
-                if (y1 == y0) y1++;
-                for (int v = y0; v < y1; v++)
-                    for (int u = x0; u < x1; u++) {
-                        uint32_t c = b->img[v * b->w + u];
-                        r += c >> 16 & 255; g += c >> 8 & 255; bl += c & 255;
-                    }
-                n = (x1 - x0) * (y1 - y0);
-                b->small[y * sw + x] = 0xFF000000 | (r / n) << 16 | (g / n) << 8 | bl / n;
-            }
+    for (int i = 0; i < count; i++) {
+        bg_off[i] = (long)(h[8 + 4 * i] | h[9 + 4 * i] << 8 | h[10 + 4 * i] << 16 | (uint32_t)h[11 + 4 * i] << 24);
+        if (bg_off[i] >= len) { count = i; break; }
     }
-    free(d);
+    bg_off[count] = len;
+    for (int i = 0; i + 1 < count; i++)   /* a picture ends where the next begins (pack_backgrounds writes them in order) */
+        if (bg_off[i + 1] < bg_off[i]) { count = i + 1; bg_off[count] = len; break; }
+    bg_count = count;
 }
 /* ---- [backgrounds.sky] and the lights of a picture's scene (the user, 2026-12-17: "far passare stelle cadenti in JetPac", then
  * "cerca anche cose in piu' tipiche di ogni gioco") ----
@@ -1793,7 +1827,7 @@ static void place_background(void) {   /* after drawing the frame */
     for (int i = 0; i < DISCS && bg_on; i++)   /* the next rows of one picture, a millisecond or two: the coarser first */
         if (disc_pic[i].size && (!work || disc_pic[i].size < work->size)) work = &disc_pic[i];
     if (work) disc_rows(work, work->size > 256 ? 4 : 16);
-    if (cur < 0 || cur >= MAXBG || !bgs[cur].img) {
+    if (cur < 0 || cur >= MAXBG || !bg_get(cur)) {
         bg_last = -1;
         for (int i = 0; i < SW * SH; i++) pix[i] |= 0xFF000000;   /* paper marks off */
         return;
@@ -2155,6 +2189,7 @@ static void place_background(void) {   /* after drawing the frame */
     if (hires && cx1 > cx0 && cy1 > cy0) {
         bg_view = (VideoBackground){ b->img, b->w, b->h, sw > aw, (bg_x + cx0 - ax) / sw, (bg_y + cy0 - ay) / sh,
                                      (bg_x + cx1 - ax) / sw, (bg_y + cy1 - ay) / sh, cx0, cy0, cx1 - cx0, cy1 - cy0 };
+        bg_view.stamp = bg_stamp[cur];   /* the same address may hold another picture now */
         bg_view.wrap_y = game_bg_wrap_y;
         if (game_bg_moves) {   /* the window's corners turned: bottom left, bottom right, top left, top right */
             const int px[4] = { cx0, cx1, cx0, cx1 }, py[4] = { cy1, cy1, cy0, cy0 };

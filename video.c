@@ -113,6 +113,7 @@ static GLuint tex, out_tex, out_fbo, bg_tex, bz_tex;
 static int bz_w, bz_h, bz_x0, bz_y0, bz_x1, bz_y1, bz_show;   /* the bezel: its size, its window, shown now */
 static int tex_w, tex_h, out_w, out_h, count, cur, gl_version, ra_ok;
 static const uint32_t *bg_loaded;   /* image in bg_tex */
+static unsigned bg_loaded_stamp;   /* and its decoding (spectrum.c frees and decodes pictures as wanted) */
 static GLuint disc_tex[VIDEO_DISCS], spark_tex;
 #define SPARK 16        /* spark_tex: a soft point of so many pixels a side, SPARK_LEVELS of them from dim to bright in a row, a row a tint */
 #define SPARK_LEVELS 64
@@ -586,10 +587,11 @@ void video_background(const VideoBackground *b) {
     bg = *b;
     if (!bg_tex) glGenTextures(1, &bg_tex);
     glBindTexture(GL_TEXTURE_2D, bg_tex);
-    if (bg.img != bg_loaded) {
+    if (bg.img != bg_loaded || bg.stamp != bg_loaded_stamp) {
         glTexParameteri(GL_TEXTURE_2D, 0x813D /* GL_TEXTURE_MAX_LEVEL */, 0);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bg.img_w, bg.img_h, 0, GL_BGRA, GL_UNSIGNED_BYTE, bg.img);
         bg_loaded = bg.img;
+        bg_loaded_stamp = bg.stamp;
     }
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, bg.wrap_x ? 0x2901 /* GL_REPEAT */ : GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, bg.wrap_y ? 0x2901 : GL_CLAMP_TO_EDGE);

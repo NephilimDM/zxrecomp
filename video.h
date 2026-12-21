@@ -27,7 +27,7 @@ typedef struct { const uint32_t *img; int img_w, img_h, wrap_x; float u0, v0, u1
                  int patches; VideoPatch patch[VIDEO_PATCHES];
                  int wrap_y, turned; float uv[8];
                  int discs; VideoDisc disc[VIDEO_DISCS];
-                 int sparks; VideoSpark spark[VIDEO_SPARKS]; } VideoBackground;   /* turned: uv, the window's corners (bottom left,
+                 int sparks; VideoSpark spark[VIDEO_SPARKS]; unsigned stamp; } VideoBackground;   /* turned: uv, the window's corners (bottom left,
                                                                           bottom right, top left, top right), instead of u0-v1 */
 void video_background(const VideoBackground *bg);
 int video_background_hires(void);   /* 1: the current shader draws it; 0: put it in the frame yourself */
