@@ -18,7 +18,8 @@ extern uint8_t sz53p_tab[256];
 extern const char game_title[];
 extern const int game_wait_key;
 extern const int game_joystick;              /* 0 Kempston, 1 Sinclair 1, 2 Sinclair 2, 3 Cursor, 4 keys */
-extern const signed char game_joy_keys[5];   /* joystick 4: key for left, right, down, up, fire (row*8+bit, -2 none) */
+int game_joy_key(int i);                     /* joystick 4: key for left, right, down, up, fire (row*8+bit, -2 none; 100 + bit: the Kempston's port) */
+extern const int game_kempston;              /* port $1F is there: joystick 0, or 4 in a game that can be put on it */
 extern const signed char game_pad_keys[10][2];   /* A B X Y LB RB START LT, right stick up, down: -1 fire, -2 none, row*8+bit (and a second key with it) */
 extern const signed char game_pad_lt[18][2]; /* [pad.lt]: the keys (one or two) each button presses with the left trigger held: A B X Y
                                                 LB RB START, D-pad up down left right, RT, L3, R3, right stick up down left right */
@@ -73,7 +74,11 @@ int game_bg_transparent(void);               /* colours 0-7 (bit c) that show th
 int game_background(void);                   /* image for this frame, 0-based; -1 none */
 extern const int game_bg_area[4];            /* the picture's window: x, y, w, h in screen pixels (the border is outside 0-255 x 0-191) */
 extern const int game_bg_paper[4];           /* where paper of the transparent colours shows it ([backgrounds] area) */
-extern const int game_bg_panel[2];           /* [backgrounds] panel: from screen row [0] down, the colours [1] (bit c) show it instead */
+extern const int game_bg_panel[3];           /* [backgrounds] panel: from screen row [0] down, the colours [1] (bit c) show it instead; [2]: its picture, put
+    under every other one (-1: each has its own) */
+extern const int game_bg_layers;             /* [backgrounds] layers: how many pictures are made of the file's (0: each is one of the file's own) */
+extern const int game_bg_layer[][9];         /* and of what: a cut-out picture, the sky behind it, the sky's rows left out at the top, the light on the
+    cut-out (r, g, b; 256: as it is), what is added to the sky (-1: nothing) and how far it is moved (x, y; Spectrum pixels) */
 int game_bg_ink(int x, int y);                /* [backgrounds] ink: ink of the transparent colours shows it too (there) */
 extern const int game_bg_border;             /* [backgrounds] border: the border inside the window shows it, whatever its colour */
 extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */

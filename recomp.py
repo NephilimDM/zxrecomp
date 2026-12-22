@@ -44,7 +44,7 @@ C_REGS = {'A': 'rA', 'F': 'rF', 'B': 'rB', 'C': 'rC', 'D': 'rD', 'E': 'rE', 'H':
 
 # joystick types (index = game_joystick in spectrum.c), XInput buttons, keyboard half-rows
 JOYSTICKS = ('kempston', 'sinclair1', 'sinclair2', 'cursor', 'keys')   # keys: [pad] left/right/up/down/fire
-JOY_DIRS = ('left', 'right', 'down', 'up', 'fire')   # order of game_joy_keys (spectrum.c J_ bits)
+JOY_DIRS = ('left', 'right', 'down', 'up', 'fire')   # order of game_joy_key (spectrum.c J_ bits)
 PAD_BUTTONS = ('a', 'b', 'x', 'y', 'lb', 'rb', 'start', 'lt', 'rs_up', 'rs_down')   # BACK: the keyboard on the screen, in every game
 PAD_NAMES = {'rs_up': 'R stick up', 'rs_down': 'down'}
 PAD_LT = PAD_BUTTONS[:7] + ('up', 'down', 'left', 'right', 'rt', 'l3', 'r3', 'rs_up', 'rs_down', 'rs_left', 'rs_right')   # [pad.lt]
@@ -736,6 +736,40 @@ def pad_config(pad):
     return JOYSTICKS.index(pad.get('joystick', 'kempston')), codes, dirs
 
 
+def has_kempston(pad):   # port $1F is there: the pad is a Kempston, or can become one ([pad.now])
+    return pad.get('joystick', 'kempston') == 'kempston' or bool(pad.get('now', {}).get('kempston'))
+
+
+def pad_now(pad, dirs):
+    """[pad.now]: the keys the game listens to now, for one whose keys the player can change (a C expression per direction and
+    fire, usually pad_key(mask, row) on the bytes the game keeps them in; -2, or none given: [pad]'s own) -> the C lines of
+    game_joy_key. kempston = true: the game can be put on a Kempston too, whose port is then there (row 0 in pad_key)."""
+    now = {k: v for k, v in pad.get('now', {}).items() if k != 'kempston'}
+    if now and pad.get('joystick') != 'keys' or not set(now) <= set(JOY_DIRS):
+        sys.exit(f'[pad.now]: {" ".join(JOY_DIRS)}, with joystick = "keys"')
+    keys = f'static const signed char k[5] = {{{", ".join(map(str, dirs))}}};'
+    if not now:
+        return [f'int game_joy_key(int i) {{ {keys} return k[i]; }}   /* joystick "keys": {" ".join(JOY_DIRS)} */']
+    return ['static int pad_key(int mask, int row) {   /* a key as the game keeps it: its bit alone, or all the others, and its row\'s port */',
+            '    int b = 0, r = 0;',
+            '    mask &= 0x1F;',
+            '    if (mask & (mask - 1)) mask ^= 0x1F;',
+            '    if (!mask || mask & (mask - 1)) return -2;',
+            '    while (!(mask >> b & 1)) b++;',
+            '    if (!row) return 100 + b;   /* the Kempston\'s port */',
+            '    while (r < 8 && row >> r & 1) r++;',
+            '    return r < 8 ? r * 8 + b : -2;',
+            '}',
+            f'int game_joy_key(int i) {{   /* joystick "keys": {" ".join(JOY_DIRS)}, as the player chose them */',
+            f'    {keys}',
+            '    int c = -2;',
+            '    switch (i) {',
+            *[f'    case {JOY_DIRS.index(d)}: c = (int)({e}); break;' for d, e in now.items()],
+            '    }',
+            '    return c == -2 ? k[i] : c;',
+            '}']
+
+
 def pad_more(pad):
     """[pad.lt] (with the left trigger held, button = "key" or "key key", both at once; help: the lines shown while it
     is held) and [[pad.type]] (when: a C expression, true while the game waits for a key of a number or a name, or at: the
@@ -788,6 +822,8 @@ def pad_help(cfg, joystick, codes, dirs):
     if JOYSTICKS[joystick] == 'keys':   # the stick presses keys
         stick = ['Stick, D-pad: ' + '  '.join(f'{d} {key(c)}' for d, c in zip(JOY_DIRS[:4], dirs) if c >= 0)]
         fire_line = [f'{" ".join(fire)}: {key(dirs[4])}'] if dirs[4] >= 0 else []
+        if 'now' in cfg['pad']:
+            fire_line.append('Other keys chosen in the game: these follow them')
     else:
         stick, fire_line = [f'Stick, D-pad: {names[joystick]} joystick'], [f'{" ".join(fire)}: fire']
     extra = list(cfg['pad'].get('help', []))   # what else the game does with the controller (Jetpac: down hovers)
@@ -901,7 +937,8 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_wait_key = {int(cfg.get("wait_key", False))};',
            f'const int game_joystick = {joystick};   /* {JOYSTICKS[joystick]} */',
            f'const signed char game_pad_keys[{len(PAD_BUTTONS)}][2] = {{{", ".join(f"{{{a}, {b}}}" for a, b in pad_keys)}}};   /* {" ".join(PAD_BUTTONS)} */',
-           f'const signed char game_joy_keys[5] = {{{", ".join(map(str, joy_keys))}}};   /* joystick "keys": {" ".join(JOY_DIRS)} */',
+           *pad_now(cfg.get('pad', {}), joy_keys),
+           f'const int game_kempston = {int(has_kempston(cfg.get("pad", {})))};',
            *pad_more(cfg.get('pad', {})),
            f'const int game_pad_fourway = {int(cfg.get("pad", {}).get("fourway", False))};',
            f'const int game_clash = {int("clash" in cfg)};',
@@ -946,9 +983,14 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_area[4] = {{{", ".join(map(str, area))}}};',
            f'const int game_bg_paper[4] = {{{", ".join(map(str, paper))}}};',
            # panel = { y, transparent = [colours] }: from screen row y down these colours show it instead (Manic Miner's
-           # score: its black under a cavern of another colour)
-           f'const int game_bg_panel[2] = {{{bg.get("panel", {}).get("y", 1000)}, '
-           f'{sum(1 << (c & 7) for c in set(bg.get("panel", {}).get("transparent", [0])))}}};',
+           # score: its black under a cavern of another colour); picture: the number of the one that goes there under every
+           # picture, so the file holds it once (Jet Set Willy's 57 rooms); select's own number for it: black above it
+           f'const int game_bg_panel[3] = {{{bg.get("panel", {}).get("y", 1000)}, '
+           f'{sum(1 << (c & 7) for c in set(bg.get("panel", {}).get("transparent", [0])))}, {bg.get("panel", {}).get("picture", -1)}}};',
+           # layers = [[cut, sky, rows, r, g, b, moon, x, y], ...]: select's pictures made of the file's when wanted: one with holes
+           # (its alpha) over a sky, so 8 levels by day, at dusk and by night are 12 pictures, not 24 (Chuckie Egg)
+           f'const int game_bg_layers = {len(bg.get("layers", []))};',
+           'const int game_bg_layer[][9] = {' + ', '.join('{' + ', '.join(map(str, l)) + '}' for l in bg.get('layers', [[0] * 9])) + '};',
            f'const int game_bg_border = {int(bool(bg.get("border")))};',
            # ink: true, or a C expression of the screen pixel x, y (Bruce Lee: the mountains' rows only)
            f'int game_bg_ink(int x, int y) {{ (void)x; (void)y; return {bg["ink"] if isinstance(bg.get("ink"), str) else int(bool(bg.get("ink")))}; }}',
@@ -1726,12 +1768,16 @@ def zxbg_join(blobs):
 
 def jpeg_backgrounds(pack, quality=90):
     """A .zxbg with its pictures as JPEGs (make_recipe.py: a recipe's copy, a seventh of the QOIs);
-    qoi_backgrounds turns them back when a game is built."""
+    qoi_backgrounds turns them back when a game is built. One with holes ([backgrounds]
+    layers): its alpha as a PNG after the JPEG (the launcher ships without WebP)."""
     from PIL import Image
     out = []
     for b in zxbg_split(pack):
         f = io.BytesIO()
-        Image.open(io.BytesIO(b)).convert('RGB').save(f, 'JPEG', quality=quality)
+        im = Image.open(io.BytesIO(b))
+        im.convert('RGB').save(f, 'JPEG', quality=quality)
+        if im.mode == 'RGBA':
+            im.getchannel('A').save(f, 'PNG', optimize=True)
         out.append(f.getvalue())
     return zxbg_join(out)
 
@@ -1739,14 +1785,18 @@ def jpeg_backgrounds(pack, quality=90):
 def qoi_backgrounds(pack):
     """A .zxbg's JPEG pictures (a recipe's) as QOI images, the only kind spectrum.c reads."""
     blobs = zxbg_split(pack)
-    if not any(b[:2] == b'\xff\xd8' for b in blobs):
+    if all(b[:4] == b'qoif' for b in blobs):
         return pack
     from PIL import Image
     out = []
     for b in blobs:
-        if b[:2] == b'\xff\xd8':
+        if b[:4] != b'qoif':
             f = io.BytesIO()
-            Image.open(io.BytesIO(b)).convert('RGB').save(f, 'QOI')
+            im = Image.open(io.BytesIO(b)).convert('RGB')
+            alpha = b.rfind(b'\x89PNG\r\n\x1a\n')
+            if alpha > 0:
+                im.putalpha(Image.open(io.BytesIO(b[alpha:])))
+            im.save(f, 'QOI')
             b = f.getvalue()
         out.append(b)
     return zxbg_join(out)

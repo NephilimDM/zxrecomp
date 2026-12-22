@@ -62,7 +62,7 @@ static const SDL_Keycode keymap[8][5][2] = {
 
 /* Joystick (a game controller, or arrows + right Ctrl) -> the game's interface (game_joystick).
  * Keyboard joysticks press keys (row*8+bit) for left, right, down, up, fire; type 4 ("keys")
- * presses the ones [pad] names for each direction (game_joy_keys), for games without joystick. */
+ * presses the ones [pad] names for each direction (game_joy_key), for games without joystick. */
 enum { J_LEFT = 1, J_RIGHT = 2, J_DOWN = 4, J_UP = 8, J_FIRE = 16 };
 static const uint8_t joy_keys[4][5] = {
     { 0 },                                         /* Kempston: port $1F instead */
@@ -573,7 +573,7 @@ uint8_t io_in(uint16_t port) {
             return 0xFF;
         }
     }
-    if ((uint8_t)port == 0x1F && game_joystick == 0) return kempston;   /* 000FUDLR */
+    if ((uint8_t)port == 0x1F && game_kempston) return kempston;   /* 000FUDLR */
     if (port & 1) return 0xFF;
     for (int r = 0; r < 8; r++)
         if (!(port & (0x100 << r))) { v &= keyrow[r]; rows_read |= (uint8_t)(1 << r); }
@@ -953,7 +953,7 @@ void cells_draw(uint16_t scr, uint16_t att, uint8_t v) {   /* byte v of a cell's
  * pixels; game_bg_scroll() gives the top left corner of the part shown (x wraps around, y stops
  * at the edges) and the picture glides there (parallax). It is drawn at the image's resolution
  * under GLSL shaders (Pixel), at the Spectrum's under slang presets and GDI. */
-typedef struct { uint32_t *img, *small; int w, h; } Background;   /* small: game_bg_size pixels */
+typedef struct { uint32_t *img, *small; uint8_t *sky; int w, h; } Background;   /* small: game_bg_size pixels; sky, as many: 1 where a cut-out shows it (NULL: no cut-out) */
 #define MAXBG 96   /* Jet Set Willy: a picture for each of its 61 rooms and its themes */
 static Background bgs[MAXBG];
 static int bg_on, bg_last = -1;
@@ -1246,7 +1246,7 @@ void bg_shown(void) {   /* [backgrounds] show_at: the picture just drawn goes to
 }
 
 /* A QOI image (qoiformat.org) of len bytes at q into b->img (0xAARRGGBB, top row first; a background's alpha is
- * always 255, the bezel's is its window): 1 if done */
+ * 255 but in a cut-out of [backgrounds] layers, the bezel's is its window): 1 if done */
 static int qoi_decode(const uint8_t *q, long len, Background *b) {
     uint32_t index[64] = { 0 };
     uint8_t r = 0, g = 0, bl = 0, a = 255;
@@ -1281,7 +1281,7 @@ static int qoi_decode(const uint8_t *q, long len, Background *b) {
 #define BG_CACHE 8
 static char bg_path[MAX_PATH];
 static long bg_off[MAXBG + 1];   /* each picture's place in the file; the last, the file's end */
-static int bg_count;
+static int bg_count, bg_file_count;   /* select's pictures; the file's (the same without layers) */
 static unsigned bg_used[MAXBG], bg_clock, bg_stamp[MAXBG], bg_stamps;   /* stamp: a new decoding (video.c's texture follows it) */
 static void bg_small(Background *b) {   /* small: the average of the image pixels under each Spectrum pixel */
     int sw = game_bg_size[0], sh = game_bg_size[1];
@@ -1300,27 +1300,78 @@ static void bg_small(Background *b) {   /* small: the average of the image pixel
             b->small[y * sw + x] = 0xFF000000 | (r / n) << 16 | (g / n) << 8 | bl / n;
         }
 }
+static int bg_get(int i);
+/* [backgrounds] panel picture: picture i as the file has it, only the part above the panel (the panel's own: only the panel),
+   made as tall as the area with the panel under it; above the panel's own, black */
+static int bg_add_panel(int i) {
+    Background *b = &bgs[i];
+    const Background *p = &bgs[game_bg_panel[2]];
+    int h = b->w * game_bg_size[1] / game_bg_size[0], top = b->w * (game_bg_panel[0] - game_bg_area[1]) / game_bg_size[0], own = b == p;
+    uint32_t *img;
+    if (!own && (!p->img || p->w != b->w || p->h != h)) return 0;
+    if (!(img = malloc((size_t)b->w * h * 4))) return 0;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = own ? y >= top && y - top < b->h ? b->img + (size_t)(y - top) * b->w : NULL
+                                  : y >= top ? p->img + (size_t)y * b->w : y < b->h ? b->img + (size_t)y * b->w : NULL;
+        if (row) memcpy(img + (size_t)y * b->w, row, (size_t)b->w * 4);
+        else for (int x = 0; x < b->w; x++) img[(size_t)y * b->w + x] = 0xFF000000;
+    }
+    free(b->img);
+    b->img = img;
+    b->h = h;
+    return 1;
+}
+static int bg_read(FILE *f, int k, Background *b) {   /* the file's picture k decoded into b: 1 */
+    long len = k >= 0 && k < bg_file_count ? bg_off[k + 1] - bg_off[k] : 0;
+    uint8_t *d = len > 22 ? malloc((size_t)len) : NULL;
+    int ok = d && !fseek(f, bg_off[k], SEEK_SET) && fread(d, 1, (size_t)len, f) == (size_t)len && qoi_decode(d, len, b);
+    free(d);
+    return ok;
+}
+/* [backgrounds] layers: picture i made of the file's: a cut-out in the hour's light over a sky (its rows moved up, mirrored
+   below its end), with the moon added where this level wants it */
+static int bg_layer(FILE *f, int i, Background *b) {
+    const int *l = game_bg_layer[i];
+    Background sky = { 0 }, moon = { 0 };
+    int sw = game_bg_size[0], sh = game_bg_size[1];
+    int ok = bg_read(f, l[0], b) && (b->sky = malloc((size_t)sw * sh)) && bg_read(f, l[1], &sky) && sky.w == b->w && sky.h == b->h
+             && (l[6] < 0 || (bg_read(f, l[6], &moon) && moon.w == b->w && moon.h == b->h));
+    for (int i = 0; ok && i < sw * sh; i++) b->sky[i] = b->img[(size_t)((i / sw * 2 + 1) * b->h / (sh * 2)) * b->w + (i % sw * 2 + 1) * b->w / (sw * 2)] >> 24 < 128;
+    for (int y = 0; ok && y < b->h; y++) {
+        int up = l[2] * b->w / game_bg_size[0], v = y + up < b->h ? y + up : 2 * b->h - 2 - y - up, my = y - l[8] * b->w / game_bg_size[0];
+        for (int x = 0; x < b->w; x++) {
+            uint32_t *p = &b->img[(size_t)y * b->w + x], s = sky.img[(size_t)v * b->w + x], m = 0, c = *p, a = c >> 24, out = 0xFF000000;
+            int mx = x - l[7] * b->w / game_bg_size[0];
+            if (moon.img && mx >= 0 && mx < b->w && my >= 0 && my < b->h) m = moon.img[(size_t)my * b->w + mx];
+            for (int k = 0; k < 3; k++) {
+                int sh = 16 - 8 * k;
+                uint32_t behind = (s >> sh & 255) + (m >> sh & 255), v8 = (((c >> sh & 255) * (uint32_t)l[3 + k] >> 8) * a + (behind > 255 ? 255 : behind) * (255 - a) + 127) / 255;
+                out |= (v8 > 255 ? 255 : v8) << sh;
+            }
+            *p = out;
+        }
+    }
+    free(sky.img);
+    free(moon.img);
+    return ok;
+}
 static int bg_get(int i) {   /* picture i decoded: 1; read from the file if it is not */
     Background *b;
     FILE *f;
-    uint8_t *d;
-    long len;
     int n = 0, old = -1;
     if (i < 0 || i >= bg_count) return 0;
     b = &bgs[i];
     if (b->img) { bg_used[i] = ++bg_clock; return 1; }
+    if (game_bg_panel[2] >= 0 && i != game_bg_panel[2]) bg_get(game_bg_panel[2]);   /* first: it is the one used last, so it stays */
     for (int k = 0; k < bg_count; k++)
         if (bgs[k].img) { n++; if (old < 0 || bg_used[k] < bg_used[old]) old = k; }
-    if (n >= BG_CACHE && old >= 0) { free(bgs[old].img); free(bgs[old].small); bgs[old].img = bgs[old].small = NULL; }
-    len = bg_off[i + 1] - bg_off[i];
-    if (len <= 22 || !(f = fopen(bg_path, "rb"))) return 0;
-    d = malloc((size_t)len);
-    if (!d || fseek(f, bg_off[i], SEEK_SET) || fread(d, 1, (size_t)len, f) != (size_t)len || !qoi_decode(d, len, b)) {
-        fclose(f); free(d); free(b->img); b->img = NULL; return 0;
+    if (n >= BG_CACHE && old >= 0) { free(bgs[old].img); free(bgs[old].small); free(bgs[old].sky); bgs[old].img = bgs[old].small = NULL; bgs[old].sky = NULL; }
+    if (!(f = fopen(bg_path, "rb"))) return 0;
+    if (!(game_bg_layers ? bg_layer(f, i, b) : bg_read(f, i, b)) || (game_bg_panel[2] >= 0 && !bg_add_panel(i))) {
+        fclose(f); free(b->img); free(b->sky); b->img = NULL; b->sky = NULL; return 0;
     }
     fclose(f);
-    free(d);
-    if (!(b->small = malloc((size_t)game_bg_size[0] * game_bg_size[1] * 4))) { free(b->img); b->img = NULL; return 0; }
+    if (!(b->small = malloc((size_t)game_bg_size[0] * game_bg_size[1] * 4))) { free(b->img); free(b->sky); b->img = NULL; b->sky = NULL; return 0; }
     bg_small(b);
     bg_used[i] = ++bg_clock;
     bg_stamp[i] = ++bg_stamps;
@@ -1349,7 +1400,8 @@ static void load_backgrounds(void) {   /* the file's index only: where each pict
     bg_off[count] = len;
     for (int i = 0; i + 1 < count; i++)   /* a picture ends where the next begins (pack_backgrounds writes them in order) */
         if (bg_off[i + 1] < bg_off[i]) { count = i + 1; bg_off[count] = len; break; }
-    bg_count = count;
+    bg_file_count = count;
+    bg_count = game_bg_layers ? game_bg_layers < MAXBG ? game_bg_layers : MAXBG : count;
 }
 /* ---- [backgrounds.sky] and the lights of a picture's scene (the user, 2026-12-17: "far passare stelle cadenti in JetPac", then
  * "cerca anche cose in piu' tipiche di ogni gioco") ----
@@ -1367,6 +1419,7 @@ static float shoot_x, shoot_y, shoot_dx, shoot_dy;                    /* where i
 static uint32_t sky_seed;
 static VideoSpark *spark_out;                                         /* this frame's, in frame pixels */
 static int spark_n, spark_hide = -1;                                  /* spark_hide: the traffic drawn now, for its behind */
+static const uint8_t *spark_sky;                                      /* the picture's sky */
 static int sky_rand(int n) {
     if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)SDL_GetPerformanceCounter() | 1;   /* not time(): the Linux package's TinyCC has no time.h */
     sky_seed ^= sky_seed << 13; sky_seed ^= sky_seed >> 17; sky_seed ^= sky_seed << 5;
@@ -1377,6 +1430,7 @@ static void spark(const float *p, int tint) {
     float x = p[0] - bg_x, y = p[1] - bg_y, r = p[2];
     int w = game_bg_size[0];
     if (spark_hide >= 0 && game_bg_traffic_behind(spark_hide, sky_pic, p[0], p[1])) return;
+    if (spark_hide >= 0 && spark_sky && (p[0] < 0 || p[1] < 0 || p[0] >= w || p[1] >= game_bg_size[1] || !spark_sky[(int)p[1] * w + (int)p[0]])) return;   /* behind the cut-out: seen through its windows */
     if (w > game_bg_area[2]) {   /* it wraps round: the turn nearest the window */
         while (x < -w / 2) x += w;
         while (x >= w / 2 + game_bg_area[2]) x -= w;
@@ -1583,7 +1637,7 @@ static void life_glints(const float *v, int tint) {   /* the surface: each glint
     }
 }
 static void life_motes(const float *v) {   /* specks hanging in the water, nearer than the picture: they slide a little more */
-    float w = (float)game_bg_area[2] + 8, h = (float)game_bg_area[3] + 8;
+    float w = (float)game_bg_area[2] + 8, h = (float)(game_bg_panel[0] - game_bg_area[1] < game_bg_area[3] ? game_bg_panel[0] - game_bg_area[1] : game_bg_area[3]) + 8;   /* not on the panel */
     for (int i = 0; i < (int)v[0]; i++) {
         float t = (float)frame_no, sx = .02f + .05f * hash3(i, 3, 0, 9), sy = .012f + .03f * hash3(i, 4, 0, 9);
         float x = (float)fmod(hash3(i, 1, 0, 9) * w + t * (i & 1 ? sx : -sx) - bg_x * .5f + 64 * w, w) - 4;
@@ -1731,6 +1785,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     int tick = frame_no != sky_last, nt = 0;
     spark_out = out;
     spark_n = 0;
+    spark_sky = b->sky;
     if (game_bg_glow_n) life_glow();      /* on every picture */
     if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] == -1 || (pic < 31 && game_bg_sky[4] >> pic & 1))) return spark_n;   /* -1: every picture, however many */
     int stars = game_bg_sky[7] == -1 || (pic < 31 && game_bg_sky[7] >> pic & 1);   /* [backgrounds.sky] stars */
@@ -3235,8 +3290,9 @@ static void read_keys(void) {
     else
         for (int i = 0; i < 5; i++)
             if (joy & (1 << i)) {
-                int k = game_joystick == 4 ? game_joy_keys[i] : joy_keys[game_joystick][i];   /* 4: keys from [pad] */
-                if (k >= 0) press(k);
+                int k = game_joystick == 4 ? game_joy_key(i) : joy_keys[game_joystick][i];   /* 4: keys from [pad] */
+                if (k >= 100) kempston |= (uint8_t)(1 << (k - 100));   /* [pad.now]: the player put the game on a Kempston */
+                else if (k >= 0) press(k);
             }
 }
 /* [taps] (Travel with Trashman's name and flights): the game looks at the keys once every 10 frames, so a press shorter

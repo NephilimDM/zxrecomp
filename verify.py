@@ -25,7 +25,7 @@ from skoolkit.simutils import A, F, B, C, D, E, H, L, IXh, IXl, IYh, IYl, SP, PC
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
-from recomp import KEY_ROWS, bank_block, virtual_tape  # noqa: E402
+from recomp import KEY_ROWS, bank_block, has_kempston, virtual_tape  # noqa: E402
 
 FRAME_T, INT_LEN = 69888, 32
 
@@ -168,7 +168,7 @@ def reference(mem, cfg, start, frames, keys, trace=None, sim_cls=CMIOSimulator, 
     sim = sim_cls(mem, regs, {'im': st.get('im', 1), 'iff': st.get('iff', 0), 'tstates': st.get('tstates', 0)})
     if sim_cls is CMIOSimulator:
         plain_bit_hl(sim)
-    ports = Ports(cfg.get('pad', {}).get('joystick', 'kempston') == 'kempston')
+    ports = Ports(has_kempston(cfg.get('pad', {})))
     if ay and cfg.get('bank'):   # the Music option on AY: the game's 128K flag on, its bank paged by OUT $7FFD
         sim.memory[cfg['bank']['flag']] = 1
         other = bytearray(0x4000)
