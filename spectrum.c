@@ -1680,25 +1680,43 @@ static void life_shine(const float *v, int tint) {
     spark((float[4]){ v[0], v[1], v[2] * 3.2f, .14f * f }, tint);
 }
 /* a drop of water from v[0], v[1] (a pipe's mouth, the roof) down to v[2], one every v[3] seconds, on the pictures in
-   v[4]'s bits (0: all): it swells where it hangs, falls faster and faster, and splashes (the user, Eugene's Lair: "delle
+   v[4]'s bits (0: all), v[5] its size (1): it swells where it hangs, falls faster and faster, and splashes (the user, Eugene's Lair: "delle
    gocce d'acqua che cadono dal soffitto"). Pulled at 160 pixels a second a second: a little more than Willy's world */
 static void life_drip(const float *v, int tint) {
-    float t = (float)frame_no / 50 + v[0] * .37f, u = (float)fmod(t, v[3]), drop = (float)sqrt(2 * (v[2] - v[1]) / 160), grow = v[3] - drop - .4f;
+    float t = (float)frame_no / 50 + v[0] * .37f, u = (float)fmod(t, v[3]), drop = (float)sqrt(2 * (v[2] - v[1]) / 160), grow = v[3] - drop - .4f, z = v[5];
     if (v[4] != 0 && !((unsigned)v[4] >> sky_pic & 1)) return;
     if (grow < .3f) grow = .3f;
     if (u < grow) {         /* hanging, swelling */
         float s = u / grow;
-        spark((float[4]){ v[0], v[1] + s * .8f, .45f + .45f * s, .15f + .4f * s * s }, tint);
+        spark((float[4]){ v[0], v[1] + s * .8f, (.45f + .45f * s) * z, .15f + .4f * s * s }, tint);
     } else if ((u -= grow) < drop) {     /* falling: a short streak behind it */
         float y = v[1] + 80 * u * u, back = 160 * u * .03f;
-        spark((float[4]){ v[0], y, .75f, .6f }, tint);
-        spark((float[4]){ v[0], y - back * .5f, .55f, .3f }, tint);
-        spark((float[4]){ v[0], y - back, .45f, .14f }, tint);
+        spark((float[4]){ v[0], y, .75f * z, .6f }, tint);
+        spark((float[4]){ v[0], y - back * .5f, .55f * z, .3f }, tint);
+        spark((float[4]){ v[0], y - back, .45f * z, .14f }, tint);
     } else if ((u -= drop) < .35f) {     /* the splash: a ring and two droplets thrown out */
         float f = 1 - u / .35f;
-        spark((float[4]){ v[0], v[2], .6f + u * 6, .3f * f }, tint);
-        for (int i = -1; i < 2; i += 2) spark((float[4]){ v[0] + i * 9 * u, v[2] - .5f - 14 * u + 60 * u * u, .5f, .5f * f }, tint);
+        spark((float[4]){ v[0], v[2], (.6f + u * 6) * z, .3f * f }, tint);
+        for (int i = -1; i < 2; i += 2) spark((float[4]){ v[0] + i * 9 * u, v[2] - .5f - 14 * u + 60 * u * u, .5f * z, .5f * f }, tint);
     }
+}
+/* a flame at v[0], v[1] (the torch's top), v[2] its size (1: about 7 pixels tall): tongues that rise, narrow and redden,
+   leaning together as the air moves, and the wall around lit by it, trembling. The torch is painted unlit (Knight Lore,
+   the user: "Torce, occhi e gocce") */
+static void life_flame(const float *v, int tint) {
+    float t = (float)frame_no / 50, s = v[2], a = v[0] * 1.7f + v[1];
+    float f = .82f + .09f * (float)sin(t * 11.3f + a) + .06f * (float)sin(t * 17.9f + a * 1.7f) + .03f * (float)sin(t * 29 + a * .6f);
+    float lean = 1.1f * (float)sin(t * 1.9f + a) + .7f * (float)sin(t * 5.3f + a * 2), tall = 1 + .2f * (float)sin(t * 8.3f + a) + .12f * (float)sin(t * 13.7f + a * 2);
+    spark((float[4]){ v[0], v[1] - 2 * s, 24 * s, .13f * f }, tint);          /* the wall */
+    spark((float[4]){ v[0], v[1] - 2 * s, 12 * s, .22f * f }, tint);
+    for (int i = 0; i < 6; i++) {
+        float at = t * 1.7f + i / 6.f + a, u = (float)fmod(at, 1), w = 1 - u;   /* the sum first, as life_fireflies */
+        float x = v[0] + (lean * u * 1.3f + .5f * (float)sin(t * 7 + i * 2.1f) * w) * s, y = v[1] - (.6f + u * 6.4f * tall) * s;
+        if (u > .45f) spark((float[4]){ x, y, (.7f + 1.7f * w) * s, .5f * w + .08f }, 2);   /* with the yellow: orange */
+        spark((float[4]){ x, y, (.7f + 1.7f * w) * s, u > .45f ? .4f * w + .05f : .62f * w + .1f }, tint);
+    }
+    spark((float[4]){ v[0] + lean * .2f * s, v[1] - 1.5f * s, 1.9f * s, .85f * f }, tint);   /* its heart */
+    spark((float[4]){ v[0] + lean * .1f * s, v[1] - 1.1f * s, 1.1f * s, .5f * f }, 0);
 }
 /* [backgrounds] breath: a puff of bubbles now and then from a place of the game's (the diver's mouth), rising, growing, swaying */
 #define BUBBLES 40
@@ -1827,6 +1845,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
         else if (l->kind == 10) life_fireflies(v, l->tint);
         else if (l->kind == 11) life_shine(v, l->tint);
         else if (l->kind == 12) life_drip(v, l->tint);
+        else if (l->kind == 13) life_flame(v, l->tint);
         else if (nt < TRAFFICS) { spark_hide = nt; life_traffic(nt++, v, l->kind, l->tint, tick); spark_hide = -1; }
     }
     if (shoot_len) sky_star();

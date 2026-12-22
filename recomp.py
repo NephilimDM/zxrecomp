@@ -1666,7 +1666,7 @@ def life_whens(bg):
     """Each entry of life_of's `when` (a C expression, 1: always), in its order."""
     w = [str(d.get('when', '1')) for k in ('lamp', 'beam', 'traffic', 'ray', 'glints') for d in bg.get(k, [])]
     w += [str(bg.get('motes_when', '1'))] if 'motes' in bg else []
-    return w + [str(d.get('when', '1')) for k in ('fireflies', 'shine', 'drip') for d in bg.get(k, [])]
+    return w + [str(d.get('when', '1')) for k in ('fireflies', 'shine', 'drip', 'flame') for d in bg.get(k, [])]
 
 
 def life_of(bg):
@@ -1698,7 +1698,8 @@ def life_of(bg):
     for d in bg.get('drip', []):   # drops of water from x, y down to to, one every so many seconds
         if not d['to'] > d['y']:
             sys.exit(f'[[backgrounds.drip]] to: {d["to"]}: below y, {d["y"]}')
-        out.append((12, tint(d, 'white'), (d['x'], d['y'], d['to'], d.get('every', 3), pics(d, 'drip'), 0)))
+        out.append((12, tint(d, 'white'), (d['x'], d['y'], d['to'], d.get('every', 3), pics(d, 'drip'), d.get('size', 1))))
+    out += [(13, tint(d, 'yellow'), (d['x'], d['y'], d.get('size', 1), 0, 0, 0, pics(d, 'flame'))) for d in bg.get('flame', [])]   # a torch's, x, y its top
     return out
 
 
