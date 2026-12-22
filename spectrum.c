@@ -1668,12 +1668,12 @@ static void life_fireflies(const float *v, int tint) {
         spark((float[4]){ x, y, 6.5f, .08f * lit }, tint);
     }
 }
-/* a crystal's shine at v[0], v[1], v[2] its radius, on the pictures in v[3]'s bits (0: all): all of it glows, swelling and
+/* a crystal's shine at v[0], v[1], v[2] its radius, on the pictures in v[3]'s bits (0: all), a beat every v[4] seconds, v[5] on: all of it glows, swelling and
    fading in a slow beat (the user, the Uranium Workings: "un cristallo verde luccicante"; "più luminosi nel complesso,
    no dei punti all'interno"; "un po' di meno e più pulsante"; "nel punto minimo devono essere spenti": the picture's
    crystal is painted unlit, all its light is this, none at the bottom of the beat) */
 static void life_shine(const float *v, int tint) {
-    float t = (float)frame_no / 50, f = .5f + .5f * (float)sin(t * 6.28319f / 2.4f);
+    float t = (float)frame_no / 50 + v[5], f = .5f + .5f * (float)sin((float)fmod(t, v[4]) * 6.28319f / v[4]);
     if (v[3] != 0 && !((unsigned)v[3] >> sky_pic & 1)) return;
     f = f * (float)sqrt(f);       /* longer dim, a rounder peak */
     spark((float[4]){ v[0], v[1], v[2] * 1.3f, .5f * f }, tint);

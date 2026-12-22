@@ -1694,7 +1694,7 @@ def life_of(bg):
     out += [(9, 0, (bg['motes'], bg.get('motes_light', 1), bg.get('motes_size', 1), 0, 0, 0, sum(1 << p for p in set(bg.get('motes_pictures', [])))))] if 'motes' in bg else []   # motes_pictures: which
     # in a cave (Manic Miner): fireflies wandering about, a flash now and then; a crystal's shine; drops of water
     out += [(10, tint(d, 'green'), (d['x'], d['y'], d['w'], d['h'], d['count'], pics(d, 'fireflies'))) for d in bg.get('fireflies', [])]
-    out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), 0, 0)) for d in bg.get('shine', [])]
+    out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), d.get('every', 2.4), d.get('after', 0))) for d in bg.get('shine', [])]
     for d in bg.get('drip', []):   # drops of water from x, y down to to, one every so many seconds
         if not d['to'] > d['y']:
             sys.exit(f'[[backgrounds.drip]] to: {d["to"]}: below y, {d["y"]}')
