@@ -1611,7 +1611,7 @@ def sky_of(bg):
     if not 0 <= first <= last or last and not first:
         sys.exit(f'[backgrounds.sky] shooting: {sky["shooting"]}: two numbers of seconds, the smaller first')
     return (int(sky.get('twinkle', 0)), int(first), int(last), int(sky.get('dark', 22)),
-            sum(1 << p for p in sky.get('pictures', range(31))), *map(int, sky.get('impact', [0, 0])))
+            sum(1 << p for p in sky['pictures']) if 'pictures' in sky else -1, *map(int, sky.get('impact', [0, 0])))
 
 
 TINTS = ['white', 'yellow', 'red', 'green', 'dark']   # video.c's video_tint
@@ -1647,7 +1647,7 @@ def life_of(bg):
     # under water (Scuba Dive): sunbeams swaying from the surface, its glints, specks drifting in the window
     out += [(7, tint(d, 'white'), (d['x'], d['y'], d['length'], d['every'], d['from'], d['to'], pics(d, 'ray'))) for d in bg.get('ray', [])]
     out += [(8, tint(d, 'white'), (d['x'], d['y'], d['w'], d['h'], d['count'], 0, pics(d, 'glints'))) for d in bg.get('glints', [])]
-    out += [(9, 0, (bg['motes'], 0, 0, 0, 0, 0, sum(1 << p for p in set(bg.get('motes_pictures', [])))))] if 'motes' in bg else []   # motes_pictures: which
+    out += [(9, 0, (bg['motes'], bg.get('motes_light', 1), bg.get('motes_size', 1), 0, 0, 0, sum(1 << p for p in set(bg.get('motes_pictures', [])))))] if 'motes' in bg else []   # motes_pictures: which
     # in a cave (Manic Miner): fireflies wandering about, a flash now and then; a crystal's shine; drops of water
     out += [(10, tint(d, 'green'), (d['x'], d['y'], d['w'], d['h'], d['count'], pics(d, 'fireflies'))) for d in bg.get('fireflies', [])]
     out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), 0, 0)) for d in bg.get('shine', [])]

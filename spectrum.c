@@ -1568,7 +1568,7 @@ static void life_motes(const float *v) {   /* specks hanging in the water, neare
         float t = (float)frame_no, sx = .02f + .05f * hash3(i, 3, 0, 9), sy = .012f + .03f * hash3(i, 4, 0, 9);
         float x = (float)fmod(hash3(i, 1, 0, 9) * w + t * (i & 1 ? sx : -sx) - bg_x * .5f + 64 * w, w) - 4;
         float y = (float)fmod(hash3(i, 2, 0, 9) * h + t * sy - bg_y * .5f + 64 * h, h) - 4, l = .16f + .12f * (float)sin(t * .03f + i * 2);
-        spark((float[4]){ x + bg_x, y + bg_y, .9f + .5f * hash3(i, 5, 0, 9), l }, 0);
+        spark((float[4]){ x + bg_x, y + bg_y, (.9f + .5f * hash3(i, 5, 0, 9)) * v[2], l * v[1] }, 0);   /* v[1], v[2]: motes_light, motes_size; 1: as under water */
     }
 }
 /* fireflies in v[0], v[1], v[2] wide, v[3] high, v[4] of them, on the pictures in v[5]'s bits (0: all): each lingers round
@@ -1712,7 +1712,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     spark_out = out;
     spark_n = 0;
     if (game_bg_glow_n) life_glow();      /* on every picture */
-    if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] >> pic & 1)) return spark_n;
+    if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] == -1 || (pic < 31 && game_bg_sky[4] >> pic & 1))) return spark_n;   /* -1: every picture, however many */
     if (pic != sky_pic) {
         sky_pic = pic;
         shoot_len = 0;
