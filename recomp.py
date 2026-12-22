@@ -908,6 +908,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_clash_hide = {int(bool(cfg.get("clash", {}).get("hide")))};',
            f'const int game_clash_repaint = {int(bool(cfg.get("clash", {}).get("repaint")))};',
            f'const int game_clash_show = {int(bool(cfg.get("clash", {}).get("show")))};',
+           f'const int game_clash_masked = {int("masked" in cfg.get("clash", {}))};',
            f'const int game_clash_solid = {int(bool(cfg.get("clash", {}).get("solid")))};',
            # front: a sprite_xor id (a bit of its own) drawn whole and in front inside its [clash.sprite_cover]: there
            # only its pixels show, the rest is paper (the first Dizzy, drawn with XOR over the things he walks past)
@@ -990,7 +991,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_wrap_y = {int(bool(bg.get("wrap_y") or bg.get("move_at")))};',
            # [backgrounds.sky]: twinkle = how many of the stars in the picture twinkle; shooting = [a, b]: a shooting star
            # every a to b seconds, where the picture's sky is dark (Jetpac)
-           f'const int game_bg_sky[7] = {{{", ".join(map(str, sky_of(bg)))}}};',
+           f'const int game_bg_sky[8] = {{{", ".join(map(str, sky_of(bg)))}}};',
            # [[backgrounds.lamp]], beam, traffic: lights of the scene in the picture (Saboteur's lighthouse)
            'const BgLife game_bg_life[] = {' + (', '.join(f'{{{k}, {t}, {{{", ".join(f"{float(x)}f" for x in v)}}}}}' for k, t, v in life_of(bg)) or '{0}') + '};',
            f'const int game_bg_life_n = {len(life_of(bg))};',
@@ -1611,7 +1612,8 @@ def sky_of(bg):
     if not 0 <= first <= last or last and not first:
         sys.exit(f'[backgrounds.sky] shooting: {sky["shooting"]}: two numbers of seconds, the smaller first')
     return (int(sky.get('twinkle', 0)), int(first), int(last), int(sky.get('dark', 22)),
-            sum(1 << p for p in sky['pictures']) if 'pictures' in sky else -1, *map(int, sky.get('impact', [0, 0])))
+            sum(1 << p for p in sky['pictures']) if 'pictures' in sky else -1, *map(int, sky.get('impact', [0, 0])),
+            sum(1 << p for p in sky['stars']) if 'stars' in sky else -1)   # stars: the pictures whose stars twinkle and fall
 
 
 TINTS = ['white', 'yellow', 'red', 'green', 'dark']   # video.c's video_tint
@@ -1988,6 +1990,15 @@ def translate(cfg_file, out_dir, tape=None):
     # [clash.keep]: a value kept before an instruction, clash_keep for a later expression (the byte a sprite's
     # OR (HL) merges with the background)
     hooks.update({int(a, 0): f'clash_keep = (uint8_t)({v});' for k, v in clash.get('keep', {}).items() for a in k.split(',')})
+    # [clash.masked] at, addr, len: where a sprite_xor sprite in memory is about to be cut to what the scenery does not hide;
+    # byte: the address of the byte each sprite_xor instruction draws (solid shows it whole); erase: those that take it away;
+    # room: where a new room has been drawn (the sprites of the one before were wiped, not erased); thin: an AND (HL) with A that dissolves the sprite
+    masked = clash.get('masked', {})
+    if masked and not clash.get('solid'):
+        sys.exit('[clash.masked] needs solid')
+    hooks.update({a: 'clash_thin(rHL, rA);' for a in masked.get('thin', [])})
+    hooks.update({a: 'clash_new_room();' for a in masked.get('room', [])})
+    hooks.update({a: f'clash_unmasked({masked["addr"]}, {masked["len"]});' for a in masked.get('at', [])})
     hooks.update({a: 'clash_buffer = 0;' for a in clash.get('buffer_off', [])})
     hooks.update({a: 'clash_buffer_clear();' for a in clash.get('buffer_clear', [])})
     # [clash.cells] write: where a cell's tile set (A) is written into a map (DE); draw: where a
@@ -2071,8 +2082,9 @@ def translate(cfg_file, out_dir, tape=None):
         hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [taps]: wait, where the game starts waiting some frames before its next look at the keys, and read, where it has
     # looked: a press in between counts however short (spectrum.c keep_taps); cut, the DJNZ that counts those frames: it
-    # ends them
-    for part, code in (('wait', 'taps_wait();'), ('read', 'taps_read();'), ('cut', 'if (taps_now()) rB = 1;')):
+    # ends them (cut_hl: the same for a wait counted in HL); once: a key held does not repeat
+    for part, code in (('wait', f'taps_wait({int(cfg.get("taps", {}).get("once", False))});'), ('read', 'taps_read();'),
+                       ('cut', 'if (taps_now()) rB = 1;'), ('cut_hl', 'if (taps_now()) rHL = 0;')):
         for a in cfg.get('taps', {}).get(part, []):
             hooks[a] = f'{hooks[a]} {code}' if a in hooks else code
     # [[pad.type]] at: the game is waiting for a key (spectrum.c pad_type forgets it at each frame)
@@ -2125,6 +2137,8 @@ def translate(cfg_file, out_dir, tape=None):
                 ins.body = f'clash_ink = (uint8_t)({inks[a]}); {ins.body}'
             if modes.get(a) == 7 and a in cover:   # sprite_xor with solid: the pixels its silhouette covers
                 ins.body = f'clash_cover = (uint8_t)({cover[a]}); {ins.body}'
+            if modes.get(a) == 7 and masked:
+                ins.body = f'clash_bits = clash_byte({masked["byte"]}); clash_erase = {int(a in masked.get("erase", []))}; {ins.body}'
             if modes.get(a) == 7:   # sprite_xor: which sprite (a C expression)
                 ins.body = f'clash_id = (uint8_t)({clash["sprite_id"]}); {ins.body}'
             if a in hooks:

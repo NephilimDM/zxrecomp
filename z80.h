@@ -29,7 +29,7 @@ extern const PadType game_pad_type[];        /* [[pad.type]]: the keys to choose
 extern int pad_asked;                        /* ... its number, set by its "at" instructions since the last frame */
 int kb_typing(void);                         /* the keyboard on the screen, or a row of keys, is up */
 int kb_delete(void);                         /* ... delete = { do, goto }: CAPS SHIFT + 0 has just been pressed */
-void taps_wait(void);                        /* [taps]: the game starts waiting before its next look at the keys */
+void taps_wait(int once);                    /* [taps]: the game starts waiting before its next look at the keys */
 void taps_read(void);                        /* ... it has looked */
 int taps_now(void);                          /* ... a key has been pressed meanwhile */
 int game_pad_typing(void);                   /* which of them it waits for now, from 1; 0 none */
@@ -39,12 +39,19 @@ extern const int game_clash;                 /* 1: game.toml has [clash] (colour
 extern const int game_clash_hide;            /* [clash] hide: a cell with its ink as its paper hides every pixel */
 extern const int game_clash_repaint;         /* [clash] repaint: a new paper takes back the sprites' own colours */
 extern const int game_clash_show;            /* [clash] show: ink-as-paper cells show the pixels with their own colour */
+extern const int game_clash_masked;          /* [clash.masked]: solid sprites the game cuts behind its scenery, shown whole */
+void clash_unmasked(uint16_t a, int n);
+void clash_thin(uint16_t a, uint8_t m);
+int clash_thinned(uint16_t a);
+void clash_new_room(void);
+uint8_t clash_byte(uint16_t a);              /* a sprite's byte, whole */
 extern const int game_clash_solid;           /* [clash] solid: sprite_xor sprites in front, whole (their pixels lit where the XOR cleared them, their cover's inside opaque) */
 extern const int game_clash_front;           /* [clash] front: the sprite_xor id drawn whole and in front inside its cover (0: none) */
 extern const int game_clash_cover_skip[4];  /* [clash] cover_skip: x, y, w, h where a sprite's cover hides no picture */
 extern uint8_t clash_mode;                   /* while a [clash] instruction runs: 1 sprite_colour, 2 sprite_draw, 3 ignore, 4 sprite_bits, 5 blit, 6 erase, 7 sprite_xor, 8 scroll */
 extern uint8_t clash_ink;                    /* attribute set by [clash.ink], used by sprite_draw */
 extern uint8_t clash_keep;                   /* [clash.keep]: a value kept for a later [clash] expression */
+extern uint8_t clash_erase;                  /* [clash.masked] erase: this store takes the sprite away */
 extern uint8_t clash_id;                     /* [clash] sprite_id before sprite_xor instructions */
 extern uint16_t clash_src;                   /* blit, scroll: where the byte comes from ([clash.src], else HL) */
 extern const uint16_t game_clash_buffer[4];  /* [clash] buffer: pixels, attributes of the screen without sprites,
@@ -98,7 +105,7 @@ void bg_solid_line(int x0, int y0, int x1, int y1);   /* one of its lines, scree
 void bg_row_shown(int addr);                /* a row of the game's picture goes to the screen at addr */
 void bg_move(double turn, double dx, double dy);   /* move_at: turn radians round the area's centre, slide dx, dy screen pixels */
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
-extern const int game_bg_sky[7];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
+extern const int game_bg_sky[8];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
     seconds (0: none); how light the sky may be there (0-255); the pictures with it (bits); the rows it falls to, with a flash (0: it burns out) */
 typedef struct { unsigned char kind, tint; float v[7]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes, fireflies, shine, drip (recomp.py life_of, spectrum.c); v[6]: a lamp's pictures */
 extern const BgLife game_bg_life[];
@@ -243,12 +250,13 @@ static inline uint8_t clash_span(uint32_t row, int byte) {
 static inline uint8_t clash_span_at(uint16_t a, int w, int i) {
     int first = 0, last = w - 1;
     uint8_t m = 0xFF, k = 0xFF, b;
-    while (first < w && !mem[(uint16_t)(a + first)]) first++;
+    if (clash_thinned(a)) return clash_byte((uint16_t)(a + i));
+    while (first < w && !clash_byte((uint16_t)(a + first))) first++;
     if (first == w || i < first) return 0;
-    while (!mem[(uint16_t)(a + last)]) last--;
+    while (!clash_byte((uint16_t)(a + last))) last--;
     if (i > last) return 0;
-    if (i == first) for (b = mem[(uint16_t)(a + i)]; !(b & 0x80); b <<= 1) m >>= 1;
-    if (i == last) for (b = mem[(uint16_t)(a + i)]; !(b & 1); b >>= 1) k <<= 1;
+    if (i == first) for (b = clash_byte((uint16_t)(a + i)); !(b & 0x80); b <<= 1) m >>= 1;
+    if (i == last) for (b = clash_byte((uint16_t)(a + i)); !(b & 1); b >>= 1) k <<= 1;
     return (uint8_t)(m & k);
 }
 /* [clash] helpers for sprites with no colour of their own (Pyjamarama's moving things take the cells' they

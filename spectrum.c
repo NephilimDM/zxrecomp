@@ -674,7 +674,7 @@ void io_out(uint16_t port, uint8_t v) {
 enum { PX_KNOWN = 0x10, PX_BG = 0x20, PX_PUNCHED = 0x40, PX_BLIT = 0x80 };   /* low 4 bits: colour 0-15 */
 #define PX_COVER (PX_BG | PX_PUNCHED)   /* a clear pixel of a copied sprite: paper that hides the [backgrounds] picture */
 #define PX_PAINT (PX_BLIT | PX_PUNCHED)   /* a clear pixel shown in its own colour ([clash.cells]); with PX_BG as paper */
-uint8_t clash_mode, clash_ink, clash_buffer, clash_bits, clash_cover, clash_id, clash_keep;
+uint8_t clash_mode, clash_ink, clash_buffer, clash_bits, clash_cover, clash_id, clash_keep, clash_erase;
 const uint8_t *clash_dots;   /* z80.h clash_tiles */
 uint16_t clash_src;
 static uint8_t px_id[192 * 256], id_ink[256];   /* sprite_xor: XOR of the ids per pixel; each id's colour */
@@ -698,6 +698,23 @@ static uint8_t tint_old[65536], tint_new[65536], tint_on[65536];
 static uint8_t cell_bg[768], cell_bg_on[768];   /* the colour the last tint_copy gave each cell's background */   /* [clash] tint: an attribute buffer's cells before a sprite's colour */
 static uint8_t spr_work[6144 * 8], spr_shown[6144 * 8];   /* per pixel of the frame buffer / on the screen */
 void clash_buffer_clear(void) { memset(spr_work, 0, sizeof spr_work); }
+/* [clash.masked]: n bytes of a sprite at a, about to lose the pixels the scenery hides (Monty on the Run cuts Monty where a
+   platform is): kept whole, for solid. In spr_work, which such a game has no use for: so a save state holds them */
+void clash_unmasked(uint16_t a, int n) { while (n--) { spr_work[a & 0x7FFF] = mem[a]; spr_work[0x8000 | (a & 0x3FFF)] = 0; a++; } }
+void clash_thin(uint16_t a, uint8_t m) { spr_work[a & 0x7FFF] &= m; spr_work[0x8000 | (a & 0x3FFF)] = 1; }   /* the game thins it out: he dissolves when he dies */
+int clash_thinned(uint16_t a) { return game_clash_masked && spr_work[0x8000 | (a & 0x3FFF)]; }   /* only dots left: no inside */
+/* and where the game wipes a cell such a sprite is on (a coin Monty takes), its marks go there and then: the sprite's own erase,
+   soon after, must not put them back (else a few of its pixels stay behind). Per pixel, its id (0: px_id, 1: px_cov) and when */
+static uint8_t gone_id[2][192 * 256];
+static unsigned gone_at[2][192 * 256];
+static void clash_gone(int k, int p, uint8_t id) { if (game_clash_masked && id) { gone_id[k][p] = id; gone_at[k][p] = frame_no; } }
+void clash_new_room(void) { memset(gone_id, 0, sizeof gone_id); }   /* its sprites are not erased, only wiped: nothing to wait for */
+static int clash_was_gone(int k, int p) {   /* half a second at most */
+    if (!clash_erase || gone_id[k][p] != clash_id) return 0;
+    gone_id[k][p] = 0;
+    return frame_no - gone_at[k][p] < 25;
+}
+uint8_t clash_byte(uint16_t a) { return game_clash_masked ? mem[a] | spr_work[a & 0x7FFF] : mem[a]; }
 void clash_buffer_shown(void) { memcpy(spr_shown, spr_work, sizeof spr_shown); }
 static int clash_on, in_colour, paused, start_full;   /* starts with the original colours, in a window */
 static uint8_t px[192 * 256], cell_paper[768];
@@ -787,6 +804,7 @@ void screen_write(uint16_t a, uint8_t v) {
         if (clash_mode == 12) {   /* [clash] redraw: a store that draws the whole byte anew (Saboteur II's picture after a
                                      mission): what its pixels were forgotten, then as any write (else pixels lit before
                                      and after kept the colours of the screen before) */
+            for (int i = 0; i < 8; i++) { clash_gone(0, p + i, px_id[p + i]); clash_gone(1, p + i, px_cov[p + i]); }
             memset(px + p, 0, 8); memset(px_id + p, 0, 8); memset(px_cov + p, 0, 8); memset(px_batch + p, 0, 8 * sizeof *px_batch);
             clash_mode = 0;
         }
@@ -806,7 +824,7 @@ void screen_write(uint16_t a, uint8_t v) {
             uint16_t s = clash_src;
             if (s >= 0x4000 && s < 0x5800) {
                 int q = ((((s >> 5) & 0xC0) | ((s >> 8) & 7) | ((s >> 2) & 0x38)) * 256) + (s & 31) * 8;
-                memmove(px + p, px + q, 8); memmove(px_id + p, px_id + q, 8); memmove(px_base + p, px_base + q, 8);
+                memmove(px + p, px + q, 8); memmove(px_id + p, px_id + q, 8); memmove(px_base + p, px_base + q, 8); memmove(px_cov + p, px_cov + q, 8);
                 memset(px_batch + p, 0, 8 * sizeof *px_batch);
             }
             return;
@@ -831,13 +849,13 @@ void screen_write(uint16_t a, uint8_t v) {
         /* sprite_xor; with [clash] solid, id 0 is a sprite with no colour of its own: drawn as an unlisted one,
            but the ids of the sprites it crosses kept (else those were left behind when they erased themselves) */
         if (clash_mode == 7 && (clash_id || !game_clash_solid)) {
-            uint8_t flip = (uint8_t)(mem[a] ^ v);
+            uint8_t flip = game_clash_masked ? clash_bits : (uint8_t)(mem[a] ^ v);   /* masked: with the pixels the game leaves out */
             if (game_clash_solid || game_clash_front)   /* drawn and erased with the same cover: it comes and goes with the sprite */
                 for (int i = 0; i < 8; i++)
-                    if ((clash_cover & (0x80 >> i)) && !cover_skipped(p + i)) px_cov[p + i] ^= clash_id;
-            id_ink[clash_id] = ink;
+                    if ((clash_cover & (0x80 >> i)) && !cover_skipped(p + i) && !clash_was_gone(1, p + i)) px_cov[p + i] ^= clash_id;
+            id_ink[clash_id] = game_clash_solid && clash_ink != 0xFF ? ink_of(clash_ink) : ink;   /* solid: whole in its own colour, whatever cell came last */
             for (int i = 0; i < 8; i++, p++)
-                if (flip & (0x80 >> i)) {
+                if ((flip & (0x80 >> i)) && !clash_was_gone(0, p)) {
                     if (!px_id[p])   /* an unlit pixel is no background (but a sprite's paper) */
                         px_base[p] = !(mem[a] & (0x80 >> i)) && (px[p] & PX_BG) && px[p] != PX_COVER ? 0 : px[p];
                     px_id[p] ^= clash_id;   /* back to none: as before; background keeps its colour */
@@ -851,9 +869,11 @@ void screen_write(uint16_t a, uint8_t v) {
              * when it erases itself: those keep their own colour */
             if (clash_mode == 2 && (clr & (0x80 >> i)) && (px[p] & (PX_KNOWN | PX_BG)) == PX_KNOWN && (px[p] & 15) != ink)
                 px[p] |= PX_PUNCHED;
-            if (!clash_mode && ((clr & (0x80 >> i)) || !v) && (px_id[p] || (px[p] & (PX_KNOWN | PX_BG)) == PX_KNOWN))
+            if (!clash_mode && ((clr & (0x80 >> i)) || !v) && (px_id[p] || (px[p] & (PX_KNOWN | PX_BG)) == PX_KNOWN)) {
+                clash_gone(0, p, px_id[p]);
                 px[p] = px_id[p] = 0;   /* a sprite's pixel wiped by something else (or its byte cleared): forgotten */
-            if (!clash_mode && !v) px_cov[p] = 0;   /* (clash_mode 7 here: a solid game's id 0, which keeps both) */
+            }
+            if (!clash_mode && !v) { clash_gone(1, p, px_cov[p]); px_cov[p] = 0; }   /* (clash_mode 7 here: a solid game's id 0, which keeps both) */
             /* sprite_draw lighting a pixel marked lit background: a stale mark (the game cleared it
                without the fix seeing it, Pssst's flower at the end of a round): the sprite's now */
             if (!(set & (0x80 >> i)) || ((px[p] & PX_BG) && !(clash_mode == 2 && (px[p] & PX_KNOWN)))) continue;
@@ -1713,12 +1733,14 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     spark_n = 0;
     if (game_bg_glow_n) life_glow();      /* on every picture */
     if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] == -1 || (pic < 31 && game_bg_sky[4] >> pic & 1))) return spark_n;   /* -1: every picture, however many */
+    int stars = game_bg_sky[7] == -1 || (pic < 31 && game_bg_sky[7] >> pic & 1);   /* [backgrounds.sky] stars */
     if (pic != sky_pic) {
         sky_pic = pic;
         shoot_len = 0;
-        sky_stars(b);
+        if (stars) sky_stars(b);
+        else twinkle_n = 0;
     }
-    if (game_bg_sky[2] && tick) {
+    if (game_bg_sky[2] && tick && stars) {
         if (!shoot_next || shoot_next > frame_no + game_bg_sky[2] * 50) shoot_next = frame_no + game_bg_sky[1] * 25;   /* the first sooner; a state loaded */
         if (shoot_len && frame_no - shoot_from > (unsigned)shoot_len + (game_bg_sky[6] ? 60 : 0)) shoot_len = 0;
         if (frame_no >= shoot_next) {
@@ -2577,7 +2599,7 @@ static void render(void) {
                     const uint8_t *id = px_id + y * 256 + x * 8, *cov = px_cov + y * 256 + x * 8;
                     int any = 0;
                     for (int i = 0; i < 8; i++) any |= id[i] | cov[i];
-                    if (any) {
+                    if (any && !(hid && game_clash_hide)) {   /* hide: below, as the other pixels */
                         const uint8_t *base = px_base + y * 256 + x * 8;
                         for (int i = 0; i < 8; i++) {
                             int c = id_ink[id[i]] & 15, lit = b & (0x80 >> i);
@@ -3222,7 +3244,8 @@ static void read_keys(void) {
    down until it has looked, once, and ends the wait; a key already down, or pressed anywhere else in the game, is as it always was */
 static int taps_left;   /* frames of the wait left, at most: never down for good */
 static uint8_t tap[9];  /* the keyrows and the Kempston joystick */
-void taps_wait(void) { taps_left = 30; }
+static int taps_once;   /* a key held since before does not repeat: one press, one step (Monty on the Run's menu) */
+void taps_wait(int once) { taps_left = once ? 250 : 30; taps_once = once; }
 void taps_read(void) { taps_left = 0; memset(tap, 0, sizeof tap); }
 int taps_now(void) { int n = 0; for (int r = 0; r < 9; r++) n |= tap[r]; return n; }
 static void keep_taps(void) {
@@ -3231,6 +3254,11 @@ static void keep_taps(void) {
     for (int r = 0; r < 9; r++) {
         uint8_t now = r < 8 ? (uint8_t)(~keyrow[r] & 0x1F) : kempston;
         if (taps_left) tap[r] |= (uint8_t)(now & ~was[r]);
+        if (taps_left && taps_once) {
+            uint8_t old = (uint8_t)(now & was[r] & ~tap[r]);
+            if (r < 8) keyrow[r] |= old;
+            else kempston &= (uint8_t)~old;
+        }
         was[r] = now;
         if (r < 8) keyrow[r] &= (uint8_t)~tap[r];
         else kempston |= tap[r];
@@ -3599,7 +3627,7 @@ void frame_end(void) {
         if (frame_no >= test_frames) { wav_header(); fclose(wav_out); }
     }
     if (test_frames && shot_from && frame_no >= shot_from && frame_no < shot_frame) render();
-    if (test_frames && (frame_no == shot_frame || (shot_every && frame_no % shot_every == 0))) {
+    if (test_frames && (frame_no == shot_frame || (shot_every && frame_no >= shot_from && frame_no % shot_every == 0))) {
         int on = clash_on;   /* same frame, original and fixed colours */
         char orig[32], fix[32];
         sprintf(orig, shot_every ? "%u-orig" : "orig", frame_no);
