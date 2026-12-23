@@ -223,9 +223,10 @@ In the games
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
-- Backgrounds: a painted picture behind the game (all but Head over Heels and Skool Daze; the
-  water of Cyclone and Tornado Low Level moves with its waves; in nine games the scene lives, see
-  each game below; Ant Attack's walls become ruins), on and off with
+- Backgrounds: painted pictures behind the game (all but Decathlon, Frankie, The Great Escape, Mikie
+  and Skool Daze), many games with one for each room, level or zone; in 26 of them the scene lives
+  (torches, stars, dripping water, birds..., see each game below), the water of Cyclone and Tornado
+  Low Level moves with its waves; on and off with
   F4 or in the menu. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
@@ -261,15 +262,18 @@ left/right turn, up or A faster, down or B slower, LB/RB turn, START = skill 1. 
 the water: the sunbeams sway, the surface glints, bubbles rise from the diver.
 Manic Miner: ENTER to play; Q E T U O left, W R Y I P right, bottom row jump, A-G pause,
 H-ENTER music on/off, Shift + Space quit. Controller: stick moves, A or right trigger
-jumps, START = ENTER, LT = music.
+jumps, START = ENTER, LT = music. F4: a picture for each of the twenty caverns, on its own
+platforms, with fireflies, glowing crystals and dripping water; the score on an iron plate.
 Jet Set Willy: ENTER to play; Q E T U O left, W R Y I P right, bottom row jump, A-G pause,
 H-ENTER music on/off, Shift + Space quit. Controller: stick moves, A or right trigger
-jumps, START = ENTER, LT = music.
+jumps, START = ENTER, LT = music. F4: the mansion by night, a picture for almost every room on its
+own floors and stairs: dust in the light, drops, glints on the water, birds outside; the score on wood.
 Alien 8: 0 starts; the menu starts on Kempston with directional control: the stick or the
 arrows move the robot that way (up = up-right on the screen), A, right trigger or right
 Ctrl jump, B or M picks up or drops, START = start game, LT or Space pause. 1 in the menu
 for the keyboard: Z C B M turn left, X V N Symbol Shift turn right, row A-L forward, row
-Q-P jump, 1-0 pick up or drop. F3: the robot in its own colour. F7: the tunes on a synth.
+Q-P jump, 1-0 pick up or drop. F3: the robot in its own colour. F4: the ship's walls and floor in
+each room's colour, lights that blink, vents that puff steam. F7: the tunes on a synth.
 Hungry Horace: any key starts; Q up, Z down, I left, P right. Controller: stick or D-pad.
 Horace Goes Skiing: any key starts; Q up, Z down, I left, P right (on the slope I and P
 go across); S pause, a bottom-row key goes on; G with H: new game. Controller: stick or
@@ -288,22 +292,28 @@ throw, LB RB the other points of view. F4: a stone floor and frame, the walls as
 Knight Lore: 0 starts; the menu starts on Kempston with directional control: the stick or
 the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M picks up
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
-Symbol Shift turn right, row A-L forward, row Q-P jump, 1-0 pick up or drop. F3: Sabreman in white. F7: the tunes on a synth.
+Symbol Shift turn right, row A-L forward, row Q-P jump, 1-0 pick up or drop. F3: Sabreman in white.
+F4: the castle's walls and floors, torches that light the wall round them, water that drips, eyes in
+the dark of the doors. F7: the tunes on a synth.
 Pentagram: 0 starts; the menu starts on Kempston: stick up or the up arrow walks, left/right
 turn, down or X jumps, A, right trigger or right Ctrl cast a spell, B or M picks up or drops,
 START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N Symbol Shift
 turn right, row A-L forward, Q E T U O jump, W R Y I P cast a spell, 1-0 pick up or drop.
-F3: Sabreman in white. F4: a forest or an old temple behind the rooms. F7: the tunes on a synth.
+F3: Sabreman in white. F4: a forest by night (fireflies, eyes among the trees, stars) or old ruins whose
+runes light up. F7: the tunes on a synth.
 Head over Heels: any key moves the menu cursor, ENTER selects (the joystick menu starts on
 Kempston). Jump 0 Space Symbol Shift M N B, carry ENTER L K J, fire Shift Z X C V, swop
 S D F G. Controller: stick moves, A or right trigger jump, B carry, X fire, Y swop,
-START = ENTER. F3: Head in white, Heels in yellow.
+START = ENTER. F3: Head in white, Heels in yellow. F4: walls for each of the eight worlds above the
+game's own: banners and torches, the market's lanterns, Egypt's braziers, the penitentiary's candles, a
+moon base's lights and steam, shelves of books, a jungle, a dungeon.
 Atic Atac: 4 knight, 5 wizard, 6 serf, 0 starts; the menu starts on Kempston. Keys (1 in
 the menu): Q left, W right, E down, R up, T fire; Symbol Shift picks up or drops, Space
 pauses. Controller: stick moves, A or right trigger fire, B picks up, LT pauses; on the menu LB
 knight, X wizard, Y serf.
 F3: each creature and item in its own colour. F4: stone, wood and rock in the rooms, the
-scroll as parchment on a dark oak table, the rooms' lines darker, a garden when you escape.
+scroll as parchment on a dark oak table, the rooms' lines darker, a garden when you escape; torches
+and candles on the walls, drops in the caves, fireflies in the garden.
 Lunar Jetman: 6 starts; the menu starts on Kempston. Keys (3 in the menu): X V N left,
 C B M right, row A-L fire, row Q-P thrust; Z or Symbol Shift picks up, Caps Shift or Space
 the other action, O pauses. Controller: stick moves (up thrusts), A or right trigger fire,
@@ -328,7 +338,8 @@ F7: the tunes on a synth.
 Sabre Wulf: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 6 Interface II, 0 start;
 the menu starts on Kempston. Keys: Q left, W right, E down, R up, T sabre; Space or Caps Shift
 pauses. Controller: stick moves, A or right trigger swings the sabre, START = 0, LT pauses.
-F3: Sabreman and the creatures each in their own colour. F7: the tunes on a synth.
+F3: Sabreman and the creatures each in their own colour. F4: the jungle's night, with fireflies and
+eyes that open in the dark; the scores on thick leaves. F7: the tunes on a synth.
 The Trap Door: any key leaves the title; on the controls menu C continues (it starts on
 J joystick: Kempston; K keys, R redefine), then L Learner Berk or S Super Berk. Keys: Z left,
 X right, Q up, A down, C pick up or drop, T tip, H hold (pause). Controller: stick walks,
@@ -354,7 +365,9 @@ on Kempston. Keys: Q left, W right, R up and jump, E down, T weapon; Caps Shift,
 let go of the rope; Space, Symbol Shift, M, N or B pick up or drop a weapon; ENTER pauses.
 Controller: stick moves (up climbs and jumps), A or right trigger uses the weapon, B lets go of
 the rope, X picks up or drops, START = 0, LT pauses. F3: Sabreman, the creatures and the weapons
-each in their own colour (the furniture keeps the room's).
+each in their own colour (the furniture keeps the room's). F4: eight zones on the way down, from
+the castle's chapel to the basalt at the bottom: torches, dripping water, crystals that glow; the scores
+on black slate.
 The Way of the Exploding Fist: in the demo 1 one player (or Kempston fire), 2 two players,
 0 controls (keyboard, Sinclair or Kempston joystick, your own keys) and sound on or off. Player 1:
 the keys round S (W up, E, D right, C, X down, Z, A left, Q), and 1 with them for the other moves;
@@ -382,17 +395,18 @@ Frankie Goes to Hollywood: the menu starts on 3 Kempston joystick (1 keyboard: y
 right, up, down and fire, then 1 to confirm; 2 AGF or Protek, 4 Interface 2), 0 starts.
 Controller: stick moves Frankie, A or right trigger is fire, START = 0. F3: Frankie and the other
 characters keep their own colour in front of the furniture. F7: the menu's tune on a synth.
-Zombie Zombie: a control starts; on the menu E girl, R boy, T demo, Q joystick (K Kempston,
-S Sinclair, P Protek or cursor keys, the default). Keys: 5 6 7 8 move, 0 or the bottom row fire.
-Controller: stick or D-pad moves, A or right trigger is fire, START = 0; on the menu X girl, Y boy. F3: the zombies, the
-player and the helicopter keep their own colour in front of the buildings. F7: the tunes on a
-synth.
+Zombie Zombie: a control starts; on the menu E girl, R boy, T demo, Q joystick (K Kempston, S
+Sinclair, P Protek or cursor keys, the default). Keys: 5 6 7 8 move, 0 or the bottom row fire.
+Controller: stick or D-pad moves, A or right trigger is fire, START = 0; on the menu X girl, Y boy.
+F3: the zombies, the player and the helicopter keep their own colour in front of the buildings. F4:
+the city's walls as ruins on a stone floor. F7: the tunes on a synth.
 Pyjamarama: any key leaves the title; on the menu 1 Sinclair joystick (6 7 0), 2 Kempston,
 3 define keys, ENTER starts. Keys: O left, P right, M jump; Caps Shift + Space goes back to the
-title. Controller: stick or D-pad walks, up, A or right trigger jumps, START = ENTER. The
-controller presses O, P and M: keep the menu's default keys to play with it. F3: Wally stays
-yellow and the things he walks past keep their colours. F7: the title's tune on a synth.
-F4: wallpapers behind the rooms.
+title. Controller: stick or D-pad walks, up, A or right trigger jumps, START = ENTER; it follows the
+keys or the joystick chosen on the menu. F3: Wally stays yellow and whole in front of the things he
+walks past, which keep their colours. F4: wallpapers behind the rooms, flames on the candles, the town
+by night round the roof, space with its stars; the top of the screen on wood. F7: the title's tune on a
+synth.
 IK+: any key leaves the credits; then PLAYER 1 and PLAYER 2 PRESS FIRE NOW: the fire you press
 picks your controls (F keyboard, 0 or 5 Interface 2, Kempston), N for no second player. Keys:
 E R T, D G, X C V the eight directions round F, F fire. Controller: stick moves, A or right
@@ -421,17 +435,19 @@ left and right go round your name's letters and A picks one, then left and right
 A or right trigger jumps or throws. F7: the tunes (before each
 event, at the end of the day) on a synth.
 Monty on the Run: on the menu up and down move the star, jump picks it: 1 the Freedom Kit (choose
-five things), 2 high scores, 3 play; hold the key, the menu looks at the keys between the
-tune's notes. Q W left and right, row Y-P up, row H-Enter down, row Space-B jump; 6 7 8 9 0 too
-(Sinclair joystick). Controller: stick moves, A or right trigger jumps. F3: Monty and the
-creatures in their own colours. F4: a picture behind each area (the house, the tunnel, the
-sewers, the stars, the tree stump, the road, the harbour, the hall). F7: the menu's tune on a synth.
+five things), 2 high scores, 3 play; or press 1, 2 or 3. Q W left and right, row Y-P up, row H-Enter
+down, row Space-B jump; 6 7 8 9 0 too (Sinclair joystick). Controller: stick moves, A or right
+trigger jumps, START plays. F3: Monty and the creatures in their own colours, Monty whole in front
+of the platforms and the pipes. F4: a picture behind each area (the house, the tunnel, the sewers,
+the stars, the tree stump, the road, the harbour, the hall), with drops, dust, stars and the
+harbour's lighthouse. F7: the menu's tune on a synth.
 Chuckie Egg: S starts (once the title's text scrolls), then 1-4 players; R redefines the keys, I
 instructions. Keys: 2 up, W down, 9 left, 0 right, Z or M jump; Caps Shift + H pauses (S goes on),
-Caps Shift + A back to the title. Controller: stick or D-pad moves, A or right trigger jumps,
-START = S, Y = one player, LT pauses (START goes on). F3: Harry and the hens in their own colours, in front of the ladders.
-F4: a picture behind each screen (a barn, a farmyard, a hen house, fields, a hay loft, haystacks,
-an orchard, a pond). F7: the opening tune and the one when Harry dies on a synth.
+Caps Shift + A back to the title. Controller: stick or D-pad moves, A or right trigger jumps, START
+= S, Y = one player, LT pauses (START goes on). F3: Harry and the hens in their own colours, in
+front of the ladders. F4: eight interiors (a barn, a stable, a hen house, inside the windmill, a hay
+loft, a granary, a kitchen, a boathouse); through their windows it is day for the first eight
+levels, then dusk, then night. F7: the opening tune and the one when Harry dies on a synth.
 Cyclone: the menu starts on 4 Kempston (1 information, 2 keyboard, 3 Interface II, 5 Protek/AGF),
 6 starts. Keys: 1 up, Q down, O left, P right, X forward, N change the view, M the map.
 Controller: stick turns, climbs and dives, A or right trigger flies forward, B changes the view,
@@ -454,33 +470,36 @@ right stick click find a planet, right stick up energy bomb, down escape capsule
 right galactic jump. Amounts are chosen at the top of the screen: left and right, A types, X goes
 on, BACK leaves. F4: space behind the 3D view, turning and sliding with the ship.
 
-R-Type: fire (0, or A) skips the credits at the start; any key goes on at "REWIND SIDE 2" and
-"STOP TAPE" (the levels then load at once). The fire that starts a game picks the controls: 0
-the keys 6 7 8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joystick's, or the
-keys chosen with ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or
-calls it back. Caps Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves,
-A or right trigger fires (hold it to charge), B the Force, LT pauses, START goes on. Stereo: the shots, hits and explosions
-from where they happen (the game has no music). Rumble: the ship destroyed, a fully charged beam.
+R-Type: fire (0, or A) skips the credits at the start; any key goes on at "REWIND SIDE 2" and "STOP
+TAPE" (the levels then load at once). The fire that starts a game picks the controls: 0 the keys 6 7
+8 9 0 (left, right, down, up, fire), 5 the keys 1-5, a Kempston joystick's, or the keys chosen with
+ENTER on the menu. Hold fire to charge the beam; SPACE sends the Force off or calls it back. Caps
+Shift + 1 pauses, Caps Shift + 2 goes on. Controller: stick or D-pad moves, A or right trigger fires
+(hold it to charge), B the Force, LT pauses, START goes on. F4: a biomechanical scene for each of
+the eight levels, sliding slowly behind the game's. Stereo: the shots, hits and explosions from
+where they happen (the game has no music). Rumble: the ship destroyed, a fully charged beam.
 Dizzy: SPACE starts; Z X left and right, SPACE jumps, ENTER picks up, drops or uses; P pauses (P
 again goes on), Q goes back to the title. Also the keys 5 8 7 0, or a Kempston joystick after K on
 the title. Controller: stick or D-pad moves, A jumps (and starts), B picks up, drops or uses, LT
 pauses. F3: Dizzy and the things each in their own colour, Dizzy whole in front of what he walks
-past. F4: Katmandu by night behind the rooms (the forest, the mines, above the clouds, the
-insides). F7: the title tune on a synth. Stereo: the steps and the things from where they happen,
-the tune's two voices apart. Rumble: a life lost.
+past. F4: Katmandu by night in eight zones (the forest and the village, the graveyard, the mountain,
+the caves, the mine, the crypt, Zaks's castle), with stars, lanterns and torches. F7: the title tune
+on a synth. Stereo: the steps and the things from where they happen, the tune's two voices apart.
+Rumble: a life lost.
 Treasure Island Dizzy: the key that starts the game picks the controls: ENTER the keys Z X (left,
 right), SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses
 them); K a Kempston joystick. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
 and B starts. F3: Dizzy keeps his white in front of the palms and the rocks, the things their own
-colours. F4: the island by day behind the rooms (the coast with a pirate ship and gulls, under the
-sea, the caves). F7: Beeper, Synth (the title tune) or AY (the 128K's music). Stereo: the steps from where
-Dizzy is, the title tune's voices apart, the AY's channels. Rumble: a life lost.
+colours. F4: the island by day (the beach, the sea bed, the village, the tree houses, the pirates'
+caves), with gulls, sunbeams under the sea and torches. F7: Beeper, Synth (the title tune) or AY
+(the 128K's music). Stereo: the steps from where Dizzy is, the title tune's voices apart, the AY's
+channels. Rumble: a life lost.
 Fantasy World Dizzy: SPACE or fire starts and picks the controls: SPACE the keys Z X (left, right),
 SPACE (jump), ENTER (pick up, drop or use); 0 the keys 6 7, 9, 0 (the controller presses them); a
 Kempston's fire the Kempston. Controller: stick or D-pad moves, A jumps, B picks up, drops or uses,
-and B starts. F3: Dizzy and the things each in their own colour. F4: the kingdom by day behind the
-rooms (the dungeon, the hills with a castle, the sky, the market square's plain), with birds in
-the sky. F7: Beeper or AY
+and B starts. F3: Dizzy and the things each in their own colour. F4: the kingdom by day, a
+picture for each zone (the dungeon, the castle, the tree houses, the market, the volcano..., upside down
+at the bottom of the well), with torches, birds and glints on the water. F7: Beeper or AY
 (the 128K's music; the 48K has no tune). Stereo: the AY's channels. Rumble: a life lost.
 Tornado Low Level: any key on the title, then the menu: 1 keyboard, 2 Interface II, 3 starts, 4
 instructions (it starts on a Kempston joystick). Keys: 1 up, Q down, G left, H right, X takes off
@@ -489,18 +508,20 @@ dives, back climbs, left/right turn, A takes off and sweeps the wings, X the map
 F4: painted water with moving waves under the landscape (the sea, the rivers and the lakes).
 Rumble: a Tornado lost, a target destroyed.
 Trashman: 1 keyboard (cursor keys 5 6 7 8, 0 fire), 2 Kempston joystick, 3 Interface 2, 4 cursor
-joystick; then the name: up and down choose a letter, fire takes it (SPACE goes back to the menu), and
-one player or two. Walk into a bin to lift it, to the back of the lorry to empty it, and back to its
-house; fire answers who calls you in. Controller: START = 2, the stick walks and chooses the letters, A or right trigger fire,
-LT back to the menu. F3: the trashman, the dog and the bike white in front of the hedges, the houses and
-the lorry. F4: the road's asphalt. Stereo: the sounds from where he is. Rumble: run over, bitten by
-the dog, hit by the bike, out of time.
+joystick; then the name: up and down choose a letter, fire takes it (SPACE goes back to the menu),
+and one player or two. Walk into a bin to lift it, to the back of the lorry to empty it, and back to
+its house; fire answers who calls you in. Controller: START = 2, the stick walks and chooses the
+letters, A or right trigger fire, LT back to the menu. F3: the trashman, the dog and the bike white
+in front of the hedges, the houses and the lorry. F4: the road's asphalt. Stereo: the sounds from
+where he is. Rumble: run over, bitten by the dog, hit by the bike, out of time.
 Travel with Trashman: 1 your own keys, 2 Kempston joystick, 3 Interface 2, 4 cursor keys (5 6 7 8, 0
 fire); the name as in Trashman. Up and down choose a flight or the job offered, fire takes it; SPACE
-goes back to the menu. Controller: START = 2, the stick walks and chooses, A or right trigger fire, LT back to the
-menu. F3: the people each in their own colour. F4: the ground of each of the thirteen cities (the
-bullring's sand, the lagoon of Samoa, a wet street of Hong Kong...) and the map's sea. F7: the tune on a synth.
-Stereo: the sounds from where he is. Rumble: the bull, the police in Moscow.
+goes back to the menu. Controller: START = 2, the stick walks and chooses, A or right trigger fire,
+LT back to the menu. F3: the people each in their own colour. F4: the ground of each of the thirteen
+cities (the bullring's sand, the lagoon of Samoa, a wet street of Hong Kong...) and the map's sea,
+which glitters, as do Samoa's lagoon (with its gulls) and Benares's river, and Hong Kong's neon
+lights on the ground. F7: the tune on a synth. Stereo: the sounds from where he is. Rumble: the
+bull, the police in Moscow.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).
