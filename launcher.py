@@ -252,6 +252,9 @@ def read_resource(exe, name):
         k32.FreeLibrary(h)
 
 
+NOT_SUPPORTED = 'is not a supported version of this game'   # recognise's error, told from the others by it
+
+
 def recognise(name, tape, files):
     """Translates the tape into files (a dict: game.c and the rest, in memory) with the first edition of the game
     (recipe.toml, recipe-*.toml) that knows it, and returns that recipe; RuntimeError when none does."""
@@ -263,7 +266,7 @@ def recognise(name, tape, files):
         except (SystemExit, RuntimeError) as e:   # recomp stops with sys.exit(message), the decoder raises
             # on bytes that are no code: either way this file is not the release the recipe knows
             failed.append(f'{edition_name(cfg_file)}: {e.code if isinstance(e, SystemExit) else e}')
-    raise RuntimeError(f'{os.path.basename(tape)} is not a supported version of this game.\n\n'
+    raise RuntimeError(f'{os.path.basename(tape)} {NOT_SUPPORTED}.\n\n'
                        'Supported releases, and why this file is not one of them:\n' + '\n'.join(failed))
 
 
@@ -572,7 +575,7 @@ def scan(folder, games, out_root, unpack, rejects, say, skip=lambda name: False)
             except Exception as e:
                 if entry:
                     os.remove(tape)
-                if 'is not a supported version of this game' not in str(e):
+                if NOT_SUPPORTED not in str(e):
                     say('error', name, str(e))
                     break
                 known[key] = stamp

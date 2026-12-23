@@ -162,8 +162,9 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
   also its [a2] and [a3] .tzx; not the .tap nor the [a] .tzx, and no snapshot (the levels come
   from the tape)
 - Dizzy (Code Masters, 1987): "Dizzy - The Ultimate Cartoon Adventure (1987)(Code Masters)" as
-  .tap (= "Dizzy - The Ultimate Cartoon Adventure (Europe)"), also its (128K) .z80 and two hacked
-  .tap releases ([h Aleksandr Poryadin], [h Atossoft])
+  .tzx, also its [a] and [h Bill Gilbert, 1988] .tzx, its .z80 and [a] .z80 snapshots and the Your
+  Sinclair covertape; not the .tap (= "Dizzy - The Ultimate Cartoon Adventure (Europe)") nor the
+  (128K) .z80, cracked copies in which no life is ever lost
 - Treasure Island Dizzy (Code Masters, 1988): "Dizzy 2 - Treasure Island Dizzy (1989)(Code
   Masters)(48K-128K)" as its [a], [a2] or [a3] .tzx (= "Dizzy II - Treasure Island Dizzy
   (Europe)"), also the (128K) .tap and the (48K-128K) .z80 snapshots (those without the 128K's

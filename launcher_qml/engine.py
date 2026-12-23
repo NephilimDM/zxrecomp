@@ -166,6 +166,8 @@ class Engine:
         err = self.gs(game['name']).get('error')
         if err:
             return err.split('\n')[0], 'err'
+        if self.refused(game['name']):
+            return 'Its file is no longer supported: add another copy', 'err'
         if self.ready(game):
             return 'Ready to play', 'ok'
         return 'Needs your copy of the game', 'dim'
@@ -315,7 +317,7 @@ class Engine:
         if not os.path.isdir(folder):
             self.scan_note = '' if quiet else 'The folder is not there (an unplugged drive?)'
             return
-        todo = [g for g in self.games if not self.ready(g) and g['name'] not in self.busy]
+        todo = [g for g in self.games if (not self.ready(g) or self.needs_file(g)) and g['name'] not in self.busy]
         if not todo:
             self.scan_note = '' if quiet else 'Every supported game is already built: nothing to look for.'
             return
@@ -327,7 +329,21 @@ class Engine:
 
     def rebuildable(self):   # the built games whose file is still there: (game, file)
         return [(g, self.gs(g['name'])['file']) for g in self.games
-                if self.ready(g) and os.path.isfile(self.gs(g['name']).get('file') or '')]
+                if self.ready(g) and os.path.isfile(self.gs(g['name']).get('file') or '') and not self.refused(g['name'])]
+
+    def needs_file(self, g):   # an update changed it and its file is refused or gone: the search looks for another one
+        s = self.gs(g['name'])
+        return self.ready(g) and (self.refused(g['name']) or not os.path.isfile(s.get('file') or '')
+                                  and s.get('stamp') != self.core.build_stamp(g['name']))
+
+    def refused(self, name):   # built from a file this version no longer supports
+        stamp = self.gs(name).get('refused')
+        return bool(stamp) and stamp == self.core.build_stamp(name)
+
+    def rebuild_failed(self, name, error):   # the game built before stays
+        self.gs(name)['error'] = error
+        if self.core.NOT_SUPPORTED in error:
+            self.gs(name)['refused'] = self.core.build_stamp(name)
 
     def rebuild_all(self):   # every built game made again from its file (the menu's Build every game again)
         self.rebuild([(g['name'], f) for g, f in self.rebuildable() if g['name'] not in self.busy])
@@ -341,6 +357,7 @@ class Engine:
 
     def mark_built(self, name):   # what its exe was made from (launcher.build_stamp): an update that changes it
         self.gs(name)['stamp'] = self.core.build_stamp(name)   # builds it again (update_games)
+        self.gs(name).pop('refused', None)
 
     def outdated(self):   # the built games an update changed (their recipe, the runtime, the translator)
         return [(g['name'], f) for g, f in self.rebuildable()

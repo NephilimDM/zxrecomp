@@ -56,10 +56,12 @@ def run(folder):
             e.gs(name).pop('error', None)
             e.mark_built(name)
         except Exception as err:   # noqa: BLE001 (shown with the game in the window, as a failed build)
-            e.gs(name)['error'] = str(err)
+            e.rebuild_failed(name, str(err))
+            print(f'{titles[name]}: {str(err).splitlines()[0] if str(err) else "not built"}', file=out, flush=True)
         e.save_settings()
-    todo = [g for g in e.games if not e.ready(g)]
-    before = len(e.games) - len(todo)
+    stale = [name for name, _ in stale if 'error' not in e.gs(name)]   # those really updated
+    todo = [g for g in e.games if not e.ready(g) or e.needs_file(g)]
+    before = sum(1 for g in e.games if e.ready(g))
     if not todo:
         progress(1, f'Updated {len(stale)} game{"s" * (len(stale) != 1)} to this version' if stale else 'Already built')
         return 0

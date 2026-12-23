@@ -719,7 +719,7 @@ class Backend(QObject):
             elif kind == 'rebuilt':
                 app.busy.pop(name, None)
                 if s:
-                    app.gs(name)['error'] = s
+                    app.rebuild_failed(name, s)
                 else:
                     app.gs(name).pop('error', None)
                     app.mark_built(name)

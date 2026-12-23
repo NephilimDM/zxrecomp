@@ -30,6 +30,7 @@ def build(core, q, name, path, out_root):
 
 def scan(core, q, folder, todo, out_root, unpack, rejects):
     current = [None]   # the game being tried: tap2sna's progress lines go to it
+    again = {g['name'] for g in todo if built(core, out_root, g)}   # built from a file no longer supported (Engine.refused)
 
     def say(kind, name, text):
         if kind == 'check':
@@ -39,7 +40,7 @@ def scan(core, q, folder, todo, out_root, unpack, rejects):
     try:
         with contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer):
             n = core.scan(folder, todo, out_root, unpack, rejects, say,
-                          lambda name: built(core, out_root, next(g for g in todo if g['name'] == name)))
+                          lambda name: name not in again and built(core, out_root, next(g for g in todo if g['name'] == name)))
         note = (f'Found and built {n} game{"s" * (n != 1)}.' if n else
                 "No new supported game in the folder (a copy of your own is found by the game's name in its file name).")
     except Exception as e:   # the folder could not be read
