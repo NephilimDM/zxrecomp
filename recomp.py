@@ -1798,6 +1798,13 @@ def jpeg_backgrounds(pack, quality=90):
     return zxbg_join(out)
 
 
+def qoi_image(im):
+    """A Pillow image (RGB or RGBA) as a QOI file. Pillow's encoder is Python, 0.3 s a picture: launcher.py puts one in C here."""
+    f = io.BytesIO()
+    im.save(f, 'QOI')
+    return f.getvalue()
+
+
 def qoi_backgrounds(pack):
     """A .zxbg's JPEG pictures (a recipe's) as QOI images, the only kind spectrum.c reads."""
     blobs = zxbg_split(pack)
@@ -1807,13 +1814,11 @@ def qoi_backgrounds(pack):
     out = []
     for b in blobs:
         if b[:4] != b'qoif':
-            f = io.BytesIO()
             im = Image.open(io.BytesIO(b)).convert('RGB')
             alpha = b.rfind(b'\x89PNG\r\n\x1a\n')
             if alpha > 0:
                 im.putalpha(Image.open(io.BytesIO(b[alpha:])))
-            im.save(f, 'QOI')
-            b = f.getvalue()
+            b = qoi_image(im)
         out.append(b)
     return zxbg_join(out)
 

@@ -10,6 +10,7 @@
 param([string]$Version = 'v0.3.0')
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if (-not (Select-String -Path "$root\launcher.py" -SimpleMatch "VERSION = '$($Version.TrimStart('v'))'")) { throw "launcher.py's VERSION (its About page) is not $Version" }
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 function New-Zip($dir, $zip, $withFolder, $only) {   # entry names with '/': PowerShell 5.1's zip tools write '\'
     # $only: the names in $dir to take (none: all)

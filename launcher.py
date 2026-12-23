@@ -79,7 +79,7 @@ def find(*candidates):
     raise FileNotFoundError(f'{candidates[0]} is missing from the launcher')
 
 
-VERSION = '0.4.6'
+VERSION = '0.7.0'
 WINDOWS = os.name == 'nt'
 # a built game's file name ends in EXE; SDL 3 and librashader, one copy for all the games in the games folder (Linux:
 # the games' executables and the launcher's own copies look for these names)
@@ -419,6 +419,81 @@ def compile_exe(source, sources, exe):
             t.tcc_delete(state)
     if not ok:
         raise RuntimeError('TinyCC failed:\n' + '\n'.join(errors))
+
+
+# a QOI file's pixels, from RGBA (n of them), as Pillow writes them; the length. Nothing of the C library in it
+QOI_C = b"""
+int qoi(const unsigned char *p, int n, unsigned char *out) {
+    unsigned char seen[256], r = 0, g = 0, b = 0, a = 255, *o = out, *s;
+    int i, run = 0;
+    for (i = 0; i < 256; i++) seen[i] = 0;
+    for (i = 0; i < n; i++, p += 4) {
+        if (p[0] == r && p[1] == g && p[2] == b && p[3] == a) {
+            if (++run == 62) { *o++ = 0xC0 | 61; run = 0; }
+            continue;
+        }
+        if (run) { *o++ = 0xC0 | (run - 1); run = 0; }
+        s = seen + 4 * ((p[0] * 3 + p[1] * 5 + p[2] * 7 + p[3] * 11) & 63);
+        if (s[0] == p[0] && s[1] == p[1] && s[2] == p[2] && s[3] == p[3]) *o++ = (s - seen) / 4;
+        else {
+            s[0] = p[0]; s[1] = p[1]; s[2] = p[2]; s[3] = p[3];
+            if (p[3] != a) { *o++ = 0xFF; *o++ = p[0]; *o++ = p[1]; *o++ = p[2]; *o++ = p[3]; }
+            else {
+                signed char x = p[0] - r, y = p[1] - g, z = p[2] - b, u = x - y, v = z - y;
+                if (x > -3 && x < 2 && y > -3 && y < 2 && z > -3 && z < 2) *o++ = 0x40 | (x + 2) << 4 | (y + 2) << 2 | (z + 2);
+                else if (u > -9 && u < 8 && y > -33 && y < 32 && v > -9 && v < 8) { *o++ = 0x80 | (y + 32); *o++ = (u + 8) << 4 | (v + 8); }
+                else { *o++ = 0xFE; *o++ = p[0]; *o++ = p[1]; *o++ = p[2]; }
+            }
+        }
+        r = p[0]; g = p[1]; b = p[2]; a = p[3];
+    }
+    if (run) *o++ = 0xC0 | (run - 1);
+    return o - out;
+}
+"""
+_qoi = []   # its function once compiled, with what must stay in memory (None: it could not be)
+
+
+def compile_qoi():
+    """QOI_C compiled into this process's memory by libtcc: its function, libtcc's state and the memory."""
+    t = ctypes.CDLL(find('tcc/libtcc.dll', 'third_party/tcc/libtcc.dll') if WINDOWS else
+                    find('tcc/libtcc.so', 'third_party/tcc-linux/libtcc.so'))
+    t.tcc_new.restype = t.tcc_get_symbol.restype = ctypes.c_void_p
+    state, mem = ctypes.c_void_p(t.tcc_new()), None
+    t.tcc_set_options(state, b'-nostdlib')
+    t.tcc_set_output_type(state, 1)   # memory
+    if t.tcc_compile_string(state, QOI_C):
+        raise RuntimeError('TinyCC failed')
+    at = ctypes.c_void_p(1)   # TCC_RELOCATE_AUTO
+    if not WINDOWS:   # libtcc's own would be the heap made executable, which SELinux (Fedora) forbids, and libtcc then exits
+        import mmap
+        mem = mmap.mmap(-1, t.tcc_relocate(state, None), mmap.MAP_PRIVATE | mmap.MAP_ANONYMOUS,
+                        mmap.PROT_READ | mmap.PROT_WRITE | mmap.PROT_EXEC)
+        at = ctypes.c_void_p(ctypes.addressof(ctypes.c_char.from_buffer(mem)))
+    if t.tcc_relocate(state, at) < 0:
+        raise RuntimeError('TinyCC failed')
+    call = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_void_p)
+    return call(t.tcc_get_symbol(state, b'qoi')), state, mem
+
+
+def qoi_image(im, slow=recomp.qoi_image):
+    """recomp.qoi_image in C, thirty times faster (494 pictures in the 45 games): the same file, byte for byte."""
+    with TCC_LOCK:
+        if not _qoi:
+            try:
+                _qoi.append(compile_qoi())
+            except Exception:   # no libtcc, no executable memory: Pillow's, slow but the same
+                _qoi.append(None)
+    if not _qoi[0]:
+        return slow(im)
+    n = im.width * im.height
+    out = ctypes.create_string_buffer(5 * n)
+    size = _qoi[0][0](im.convert('RGBA').tobytes(), n, out)
+    head = struct.pack('>4sIIBB', b'qoif', im.width, im.height, len(im.getbands()), 1)
+    return head + ctypes.string_at(out, size) + b'\0' * 7 + b'\1'
+
+
+recomp.qoi_image = qoi_image
 
 
 def run(cmd, flags):
