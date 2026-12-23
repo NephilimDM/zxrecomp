@@ -1282,6 +1282,7 @@ static int qoi_decode(const uint8_t *q, long len, Background *b) {
 static char bg_path[MAX_PATH];
 static long bg_off[MAXBG + 1];   /* each picture's place in the file; the last, the file's end */
 static int bg_count, bg_file_count;   /* select's pictures; the file's (the same without layers) */
+static int bg_tinted[MAXBG];          /* the colour each was decoded in (game_bg_tint) */
 static unsigned bg_used[MAXBG], bg_clock, bg_stamp[MAXBG], bg_stamps;   /* stamp: a new decoding (video.c's texture follows it) */
 static void bg_small(Background *b) {   /* small: the average of the image pixels under each Spectrum pixel */
     int sw = game_bg_size[0], sh = game_bg_size[1];
@@ -1355,23 +1356,47 @@ static int bg_layer(FILE *f, int i, Background *b) {
     free(moon.img);
     return ok;
 }
-static int bg_get(int i) {   /* picture i decoded: 1; read from the file if it is not */
+/* [backgrounds] tint: the picture's light in the room's colour c, as much as each pixel's alpha lacks from 255; all opaque then */
+static void bg_colour(Background *b, int c) {
+    static const short to[8][3] = { {0}, {141, 188, 470}, {406, 122, 101}, {349, 105, 349}, {73, 291, 102}, {69, 261, 275}, {243, 214, 54}, {0} };   /* 256ths of the light */
+    const short *k = to[c & 7];
+    for (long i = 0, n = (long)b->w * b->h; i < n; i++) {
+        uint32_t p = b->img[i], s = k[1] ? 255 - (p >> 24) : 0, light, out = 0xFF000000;
+        if (s) {
+            light = ((p >> 16 & 255) * 77 + (p >> 8 & 255) * 151 + (p & 255) * 28) >> 8;
+            for (int j = 0; j < 3; j++) {
+                uint32_t v = ((p >> (16 - 8 * j) & 255) * (255 - s) + (light * (uint32_t)k[j] >> 8) * s) / 255;
+                out |= (v > 255 ? 255 : v) << (16 - 8 * j);
+            }
+            b->img[i] = out;
+        } else b->img[i] = p | out;
+    }
+}
+static void bg_drop(Background *b) {
+    free(b->img); free(b->small); free(b->sky);
+    b->img = b->small = NULL;
+    b->sky = NULL;
+}
+static int bg_get(int i) {   /* picture i decoded, in the colour wanted now: 1; read from the file if it is not */
     Background *b;
     FILE *f;
-    int n = 0, old = -1;
+    int n = 0, old = -1, tint = game_bg_tint();
     if (i < 0 || i >= bg_count) return 0;
     b = &bgs[i];
-    if (b->img) { bg_used[i] = ++bg_clock; return 1; }
+    if (b->img && bg_tinted[i] == tint) { bg_used[i] = ++bg_clock; return 1; }
+    if (b->img) bg_drop(b);
     if (game_bg_panel[2] >= 0 && i != game_bg_panel[2]) bg_get(game_bg_panel[2]);   /* first: it is the one used last, so it stays */
     for (int k = 0; k < bg_count; k++)
         if (bgs[k].img) { n++; if (old < 0 || bg_used[k] < bg_used[old]) old = k; }
-    if (n >= BG_CACHE && old >= 0) { free(bgs[old].img); free(bgs[old].small); free(bgs[old].sky); bgs[old].img = bgs[old].small = NULL; bgs[old].sky = NULL; }
+    if (n >= BG_CACHE && old >= 0) bg_drop(&bgs[old]);
     if (!(f = fopen(bg_path, "rb"))) return 0;
     if (!(game_bg_layers ? bg_layer(f, i, b) : bg_read(f, i, b)) || (game_bg_panel[2] >= 0 && !bg_add_panel(i))) {
         fclose(f); free(b->img); free(b->sky); b->img = NULL; b->sky = NULL; return 0;
     }
     fclose(f);
     if (!(b->small = malloc((size_t)game_bg_size[0] * game_bg_size[1] * 4))) { free(b->img); free(b->sky); b->img = NULL; b->sky = NULL; return 0; }
+    if (tint >= 0) bg_colour(b, tint);
+    bg_tinted[i] = tint;
     bg_small(b);
     bg_used[i] = ++bg_clock;
     bg_stamp[i] = ++bg_stamps;
@@ -1420,6 +1445,7 @@ static uint32_t sky_seed;
 static VideoSpark *spark_out;                                         /* this frame's, in frame pixels */
 static int spark_n, spark_hide = -1;                                  /* spark_hide: the traffic drawn now, for its behind */
 static const uint8_t *spark_sky;                                      /* the picture's sky */
+static const Background *sky_bg;                                      /* the picture itself */
 static int sky_rand(int n) {
     if (!sky_seed) sky_seed = test_frames ? 2463534242u : (uint32_t)SDL_GetPerformanceCounter() | 1;   /* not time(): the Linux package's TinyCC has no time.h */
     sky_seed ^= sky_seed << 13; sky_seed ^= sky_seed >> 17; sky_seed ^= sky_seed << 5;
@@ -1461,9 +1487,10 @@ static void sky_stars(const Background *b) {   /* which of the picture's stars t
     static const signed char ring[8][2] = { {3,0}, {-3,0}, {0,3}, {0,-3}, {2,2}, {-2,2}, {2,-2}, {-2,-2} };
     static struct { short x, y; } found[1024];
     int want = game_bg_sky[0] < TWINKLES ? game_bg_sky[0] : TWINKLES, dark = game_bg_sky[3], n = 0, bright;
+    int rows = game_bg_sky[8] ? game_bg_sky[8] : game_bg_size[1];
     twinkle_n = 0;
     for (int faint = 0; faint < 2; faint++) {               /* the faint ones after the bright, for want of others */
-        for (int y = 3; y < game_bg_size[1] - 3; y++)
+        for (int y = 3; y < game_bg_size[1] - 3 && y < rows; y++)
             for (int x = 3; x < game_bg_size[0] - 3 && n < 1024; x++) {
                 int v = sky_light(b, x, y), ok = faint ? v > dark - 4 && v <= dark + 12 : v > dark + 12;
                 for (int k = 0; k < 9 && ok; k++) ok = sky_light(b, x + k % 3 - 1, y + k / 3 - 1) <= v;
@@ -1505,7 +1532,12 @@ static void sky_shoot(const Background *b) {   /* a path for the next one: all o
         shoot_dy = speed * slope;
         shoot_x = (float)(game_bg_area[2] * (left ? 35 + sky_rand(60) : 5 + sky_rand(60)) / 100) + bg_x;
         dark = game_bg_sky[6] ? len * 6 / 10 : len;      /* the hills are light: only the sky's part must be dark */
-        for (int i = 0; i <= dark && ok; i++) ok = sky_dark(b, (int)(shoot_x + shoot_dx * i), (int)(shoot_y + shoot_dy * i));
+        for (int i = 0, seen = 0; i <= dark && ok; i++) {
+            int x = (int)(shoot_x + shoot_dx * i), y = (int)(shoot_y + shoot_dy * i);
+            ok = sky_dark(b, x, y) && (!game_bg_sky[8] || y < game_bg_sky[8]);
+            seen += !game_bg_sky[9] || sky_light(b, x, y) >= game_bg_sky[9];
+            if (i == dark && seen * 5 < dark * 3) ok = 0;      /* behind the trees most of its way */
+        }
         if (game_bg_sky[6]) {   /* it must be seen to land */
             float end = shoot_x + shoot_dx * len - bg_x;
             ok = ok && end > 14 && end < game_bg_area[2] - 14;
@@ -1535,6 +1567,7 @@ static void sky_star(void) {   /* the shooting star now; after its end on the gr
     if (game_bg_sky[6] && back > 12) back = 12;
     for (int i = 0; i < 48; i++) {
         float f = i / 47.0f, d = t - back * f / step, faded = (1 - f) * (1 - f) * .5f;
+        if (game_bg_sky[9] && sky_light(sky_bg, (int)(shoot_x + shoot_dx * d), (int)(shoot_y + shoot_dy * d)) < game_bg_sky[9]) continue;   /* a tree in front */
         spark((float[4]){ shoot_x + shoot_dx * d, shoot_y + shoot_dy * d, i ? 1.0f - f * .55f : 1.9f, e * (i ? faded : .6f) }, 0);
     }
 }
@@ -1718,6 +1751,19 @@ static void life_flame(const float *v, int tint) {
     spark((float[4]){ v[0] + lean * .2f * s, v[1] - 1.5f * s, 1.9f * s, .85f * f }, tint);   /* its heart */
     spark((float[4]){ v[0] + lean * .1f * s, v[1] - 1.1f * s, 1.1f * s, .5f * f }, 0);
 }
+/* a puff of steam out of a vent at v[0], v[1], a second's jet every v[2] seconds, v[3] on, v[4] its size (1: about 20 pixels up),
+   v[5] pixels it leans: rising slower and slower, wider, fainter (Alien 8, the user: "Metti animazioni ad entrambi") */
+static void life_steam(const float *v, int tint) {
+    float t = (float)frame_no / 50 + v[3], u = (float)fmod(t, v[2]), k = (float)floor(t / v[2]);
+    for (int i = 0; i < 22; i++) {
+        float age = u - i * .055f, f = age / (1.5f + .9f * hash3(i, (int)k, 2, 61)), a = hash3(i, (int)k, 1, 61) - .5f, up;
+        if (age <= 0 || f >= 1) continue;
+        up = 1 - (1 - f) * (1 - f);
+        spark((float[4]){ v[0] + (a * (4 + 9 * up) + v[5] * up + .8f * f * (float)sin(t * 2.3f + i)) * v[4],
+                          v[1] - (13 + 8 * hash3(i, (int)k, 3, 61)) * up * v[4], (.8f + 3.4f * f) * v[4],
+                          (age < .12f ? age / .12f : 1) * (1 - f) * .17f }, tint);
+    }
+}
 /* [backgrounds] breath: a puff of bubbles now and then from a place of the game's (the diver's mouth), rising, growing, swaying */
 #define BUBBLES 40
 static void life_breath(int tick) {
@@ -1804,6 +1850,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
     spark_out = out;
     spark_n = 0;
     spark_sky = b->sky;
+    sky_bg = b;
     if (game_bg_glow_n) life_glow();      /* on every picture */
     if ((!game_bg_sky[0] && !game_bg_sky[2] && !game_bg_life_n) || !(game_bg_sky[4] == -1 || (pic < 31 && game_bg_sky[4] >> pic & 1))) return spark_n;   /* -1: every picture, however many */
     int stars = game_bg_sky[7] == -1 || (pic < 31 && game_bg_sky[7] >> pic & 1);   /* [backgrounds.sky] stars */
@@ -1846,6 +1893,7 @@ static int sky_sparks(const Background *b, int pic, VideoSpark *out) {   /* this
         else if (l->kind == 11) life_shine(v, l->tint);
         else if (l->kind == 12) life_drip(v, l->tint);
         else if (l->kind == 13) life_flame(v, l->tint);
+        else if (l->kind == 14) life_steam(v, l->tint);
         else if (nt < TRAFFICS) { spark_hide = nt; life_traffic(nt++, v, l->kind, l->tint, tick); spark_hide = -1; }
     }
     if (shoot_len) sky_star();

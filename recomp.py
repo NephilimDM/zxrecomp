@@ -980,6 +980,9 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            'int game_bg_transparent(void) { return ' + (bg['transparent'] if isinstance(bg.get('transparent'), str)
                else str(sum(1 << (c & 7) for c in set(bg.get('transparent', [0]))))) + '; }',
            f'int game_background(void) {{ return {bg.get("select", "0") if bg else "-1"}; }}',
+           # tint: a C expression, a Spectrum colour (0-7): the picture takes it, each pixel as much as its alpha lacks from 255
+           # (0 and 7: none), so one picture serves rooms of every colour (Alien 8)
+           f'int game_bg_tint(void) {{ return {bg.get("tint", "-1")}; }}',
            f'const int game_bg_area[4] = {{{", ".join(map(str, area))}}};',
            f'const int game_bg_paper[4] = {{{", ".join(map(str, paper))}}};',
            # panel = { y, transparent = [colours] }: from screen row y down these colours show it instead (Manic Miner's
@@ -1033,7 +1036,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_wrap_y = {int(bool(bg.get("wrap_y") or bg.get("move_at")))};',
            # [backgrounds.sky]: twinkle = how many of the stars in the picture twinkle; shooting = [a, b]: a shooting star
            # every a to b seconds, where the picture's sky is dark (Jetpac)
-           f'const int game_bg_sky[8] = {{{", ".join(map(str, sky_of(bg)))}}};',
+           f'const int game_bg_sky[10] = {{{", ".join(map(str, sky_of(bg)))}}};',
            # [[backgrounds.lamp]], beam, traffic: lights of the scene in the picture (Saboteur's lighthouse)
            'const BgLife game_bg_life[] = {' + (', '.join(f'{{{k}, {t}, {{{", ".join(f"{float(x)}f" for x in v)}}}}}' for k, t, v in life_of(bg)) or '{0}') + '};',
            f'const int game_bg_life_n = {len(life_of(bg))};',
@@ -1655,18 +1658,24 @@ def sky_of(bg):
         sys.exit(f'[backgrounds.sky] shooting: {sky["shooting"]}: two numbers of seconds, the smaller first')
     return (int(sky.get('twinkle', 0)), int(first), int(last), int(sky.get('dark', 22)),
             sum(1 << p for p in sky['pictures']) if 'pictures' in sky else -1, *map(int, sky.get('impact', [0, 0])),
-            sum(1 << p for p in sky['stars']) if 'stars' in sky else -1)   # stars: the pictures whose stars twinkle and fall
+            sum(1 << p for p in sky['stars']) if 'stars' in sky else -1,   # stars: the pictures whose stars twinkle and fall
+            int(sky.get('above', 0)), int(sky.get('behind', 0)))   # only above that row; behind what is darker than that (trees)
 
 
 TINTS = ['white', 'yellow', 'red', 'green', 'dark']   # video.c's video_tint
 TRAFFIC = ['helicopter', 'ship', 'satellite', 'birds']
 
 
+def shines(bg):
+    """[backgrounds] shine, one entry a light: with `points` ([x, y] each) they all beat together (Pentagram's runes)."""
+    return [{**d, 'x': x, 'y': y} for d in bg.get('shine', []) for x, y in d.get('points') or [(d['x'], d['y'])]]
+
+
 def life_whens(bg):
     """Each entry of life_of's `when` (a C expression, 1: always), in its order."""
     w = [str(d.get('when', '1')) for k in ('lamp', 'beam', 'traffic', 'ray', 'glints') for d in bg.get(k, [])]
     w += [str(bg.get('motes_when', '1'))] if 'motes' in bg else []
-    return w + [str(d.get('when', '1')) for k in ('fireflies', 'shine', 'drip', 'flame') for d in bg.get(k, [])]
+    return w + [str(d.get('when', '1')) for k in ('fireflies', 'shine', 'drip', 'flame', 'steam') for d in (shines(bg) if k == 'shine' else bg.get(k, []))]
 
 
 def life_of(bg):
@@ -1694,12 +1703,13 @@ def life_of(bg):
     out += [(9, 0, (bg['motes'], bg.get('motes_light', 1), bg.get('motes_size', 1), 0, 0, 0, sum(1 << p for p in set(bg.get('motes_pictures', [])))))] if 'motes' in bg else []   # motes_pictures: which
     # in a cave (Manic Miner): fireflies wandering about, a flash now and then; a crystal's shine; drops of water
     out += [(10, tint(d, 'green'), (d['x'], d['y'], d['w'], d['h'], d['count'], pics(d, 'fireflies'))) for d in bg.get('fireflies', [])]
-    out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), d.get('every', 2.4), d.get('after', 0))) for d in bg.get('shine', [])]
+    out += [(11, tint(d, 'green'), (d['x'], d['y'], d.get('radius', 3), pics(d, 'shine'), d.get('every', 2.4), d.get('after', 0))) for d in shines(bg)]
     for d in bg.get('drip', []):   # drops of water from x, y down to to, one every so many seconds
         if not d['to'] > d['y']:
             sys.exit(f'[[backgrounds.drip]] to: {d["to"]}: below y, {d["y"]}')
         out.append((12, tint(d, 'white'), (d['x'], d['y'], d['to'], d.get('every', 3), pics(d, 'drip'), d.get('size', 1))))
     out += [(13, tint(d, 'yellow'), (d['x'], d['y'], d.get('size', 1), 0, 0, 0, pics(d, 'flame'))) for d in bg.get('flame', [])]   # a torch's, x, y its top
+    out += [(14, tint(d, 'white'), (d['x'], d['y'], d.get('every', 8), d.get('after', 0), d.get('size', 1), d.get('lean', 0), pics(d, 'steam'))) for d in bg.get('steam', [])]
     return out
 
 

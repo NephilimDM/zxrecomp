@@ -72,6 +72,7 @@ void cells_draw(uint16_t scr, uint16_t att, uint8_t v);   /* [clash.cells] draw:
 extern const int game_backgrounds;           /* [backgrounds]: number of images (backgrounds\N.bmp) */
 int game_bg_transparent(void);               /* colours 0-7 (bit c) that show the background now */
 int game_background(void);                   /* image for this frame, 0-based; -1 none */
+int game_bg_tint(void);                      /* [backgrounds] tint: the Spectrum colour the picture takes now, as much as its alpha says; -1: no such thing */
 extern const int game_bg_area[4];            /* the picture's window: x, y, w, h in screen pixels (the border is outside 0-255 x 0-191) */
 extern const int game_bg_paper[4];           /* where paper of the transparent colours shows it ([backgrounds] area) */
 extern const int game_bg_panel[3];           /* [backgrounds] panel: from screen row [0] down, the colours [1] (bit c) show it instead; [2]: its picture, put
@@ -110,9 +111,10 @@ void bg_solid_line(int x0, int y0, int x1, int y1);   /* one of its lines, scree
 void bg_row_shown(int addr);                /* a row of the game's picture goes to the screen at addr */
 void bg_move(double turn, double dx, double dy);   /* move_at: turn radians round the area's centre, slide dx, dy screen pixels */
 extern unsigned frame_no;                   /* the frames run so far (spectrum.c): for game.toml's expressions (Cyclone's waves) */
-extern const int game_bg_sky[8];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
-    seconds (0: none); how light the sky may be there (0-255); the pictures with it (bits); the rows it falls to, with a flash (0: it burns out) */
-typedef struct { unsigned char kind, tint; float v[7]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes, fireflies, shine, drip, flame (recomp.py life_of, spectrum.c); v[6]: a lamp's pictures */
+extern const int game_bg_sky[10];            /* [backgrounds.sky]: how many of the picture's stars twinkle; a shooting star every so many to so many
+    seconds (0: none); how light the sky may be there (0-255); the pictures with it (bits); the rows it falls to, with a flash (0: it burns out);
+    stars only above this row (0: anywhere); what is darker than this hides the falling one (0: nothing) */
+typedef struct { unsigned char kind, tint; float v[7]; } BgLife;   /* [backgrounds] lamp, beam, traffic, ray, glints, motes, fireflies, shine, drip, flame, steam (recomp.py life_of, spectrum.c); v[6]: a lamp's pictures */
 extern const BgLife game_bg_life[];
 extern const int game_bg_life_n;
 int game_bg_life_when(int i);   /* [backgrounds] when: entry i runs only while it holds (1: always) */
