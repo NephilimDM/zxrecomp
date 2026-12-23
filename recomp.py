@@ -947,6 +947,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_clash_show = {int(bool(cfg.get("clash", {}).get("show")))};',
            f'const int game_clash_masked = {int("masked" in cfg.get("clash", {}))};',
            f'const int game_clash_solid = {int(bool(cfg.get("clash", {}).get("solid")))};',
+           f'const int game_clash_whole = {int(cfg.get("clash", {}).get("whole", 0))};',
            # front: a sprite_xor id (a bit of its own) drawn whole and in front inside its [clash.sprite_cover]: there
            # only its pixels show, the rest is paper (the first Dizzy, drawn with XOR over the things he walks past)
            f'const int game_clash_front = {int(cfg.get("clash", {}).get("front", 0))};',
@@ -1000,9 +1001,12 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
            f'const int game_bg_fill = {int(bool(bg.get("fill")))};',
            # fill = n (a number, not true): openings of n pixels or less between the drawing's lines stop it too
            f'const int game_bg_fill_gap = {0 if isinstance(bg.get("fill"), bool) else int(bg.get("fill", 0))};',
+           # fill_top = y: it starts from screen row y; the area above (Pyjamarama's status panel) shows the picture everywhere
+           f'const int game_bg_fill_top = {bg.get("fill_top", -1000)};',
            # clear = r: the picture only where none of the drawing comes within r pixels, then grown back r (an opening): the
            # paper between a dithered face's dots keeps its colour (Ant Attack's walls), the open ground shows it up to them
            f'const int game_bg_clear = {int(bg.get("clear", 0))};',
+           f'const int game_bg_clear_area[4] = {{{", ".join(map(str, bg.get("clear_area", [-32, -32, 320, 256])))}}};',
            # [[backgrounds.dither]]: rows = a dot pattern (ink 1) repeating in 4 x 4 (Ant Attack's walls: their three faces), from =
            # [dx, dy]: where those faces are, at any phase, show the picture's part that far away (a picture of each face's
            # look below the screen's); dither_area where, dither_grow how far their edges reach
@@ -1013,6 +1017,7 @@ def c_source(cfg, mem, found, vol, smc, texts, regs, state, init=None):   # game
                f'case {i}: *dx = (int)({d["from"][0]}); *dy = (int)({d["from"][1]}); break;' for i, d in enumerate(bg.get('dither', []))) + ' } }',
            f'const int game_bg_dither_area[4] = {{{", ".join(map(str, bg.get("dither_area", [0, 0, 256, 192])))}}};',
            f'const int game_bg_dither_grow = {int(bg.get("dither_grow", 2))};',
+           f'const int game_bg_dither_ink = {int(bg.get("dither_ink", -1))};',
            # text = [x, y, w, h] (screen pixels, whole cells): there a cell holding a character of the game's font (CHARS + 256),
            # and the spaces between two on a row, keeps its paper: a message has its own ground (Ant Attack's, white)
            f'const int game_bg_text[4] = {{{", ".join(map(str, bg.get("text", [0, 0, 0, 0])))}}};',

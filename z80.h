@@ -47,6 +47,7 @@ int clash_thinned(uint16_t a);
 void clash_new_room(void);
 uint8_t clash_byte(uint16_t a);              /* a sprite's byte, whole */
 extern const int game_clash_solid;           /* [clash] solid: sprite_xor sprites in front, whole (their pixels lit where the XOR cleared them, their cover's inside opaque) */
+extern const int game_clash_whole;           /* [clash] whole: with solid, the id whole on things of its own colour too (0: none) */
 extern const int game_clash_front;           /* [clash] front: the sprite_xor id drawn whole and in front inside its cover (0: none) */
 extern const int game_clash_cover_skip[4];  /* [clash] cover_skip: x, y, w, h where a sprite's cover hides no picture */
 extern uint8_t clash_mode;                   /* while a [clash] instruction runs: 1 sprite_colour, 2 sprite_draw, 3 ignore, 4 sprite_bits, 5 blit, 6 erase, 7 sprite_xor, 8 scroll */
@@ -85,7 +86,9 @@ extern const int game_bg_border;             /* [backgrounds] border: the border
 extern const int game_bg_fill;               /* [backgrounds] fill: only what the area's top and sides reach through it shows it (an outline's inside stays) */
 int game_bg_empty_cells(void);              /* [backgrounds] empty_cells: while it holds, only the 8 x 8 cells of one transparent colour show it (Saboteur II's tunnels) */
 extern const int game_bg_fill_gap;
+extern const int game_bg_fill_top;         /* the screen row it starts from: a panel above */
 extern const int game_bg_clear;
+extern const int game_bg_clear_area[4];     /* where (screen pixels): elsewhere all the paper shows it */
 extern const int game_bg_dither_n;           /* [[backgrounds.dither]]: dot patterns repainted from the picture */
 extern const unsigned short game_bg_dither_pat[]; /* each 4 x 4, a nibble a row, the top row first */
 void game_bg_dither_from(int k, int *dx, int *dy);   /* pattern k's place in the picture now (its face may be another in another view) */
@@ -95,6 +98,7 @@ extern const int game_bg_edge[4];
 extern const int game_bg_lines, game_bg_line_dim;   /* [backgrounds.lines]: the scenery's lines, drawn at dim % of their colour */
 void bg_line_mark(uint16_t a, uint8_t v);        /* a line's pixels written: screen byte a, its bits v */
 void bg_line_clear(void);                        /* the screen cleared: no lines */             /* [backgrounds] edge = [x, y, w, h]: there, paper next to ink keeps its colour */             /* [backgrounds] text = [x, y, w, h]: there, cells of the font's characters keep their paper */
+extern const int game_bg_dither_ink;         /* the dots' colour, when no figure has it: their strays by a figure or the edge join a face (-1: off) */
 extern const int game_bg_dither_grow;        /* their edges: pixels next to one, within so many, take its picture */              /* [backgrounds] clear = r: only paper with none of the drawing within r pixels shows it, grown back by r */           /* [backgrounds] fill = n: openings of n pixels or less stop it too */
 extern const int game_bg_size[2];            /* a picture's size in Spectrum pixels */
 void game_bg_scroll(int *x, int *y);         /* top left corner of the part of the picture shown */

@@ -1519,10 +1519,11 @@ static void sky_stars(const Background *b) {   /* which of the picture's stars t
     }
 }
 static void sky_shoot(const Background *b) {   /* a path for the next one: all of it in the dark, from the upper half */
+    int top = game_bg_fill_top > game_bg_area[1] ? game_bg_fill_top - game_bg_area[1] : 0;   /* under the panel */
     for (int tries = 0; tries < 200; tries++) {
         int len = 34 + sky_rand(16), left = sky_rand(2), ok = 1, dark;
         float slope = (22 + sky_rand(48)) * .01f, speed = 1.9f + sky_rand(80) * .01f;
-        shoot_y = (float)(4 + sky_rand(game_bg_area[3] * 45 / 100)) + bg_y;
+        shoot_y = (float)(top + 4 + sky_rand((game_bg_area[3] - top) * 45 / 100)) + bg_y;
         if (game_bg_sky[6]) {    /* to the ground */
             slope += .55f;
             speed *= 1.15f;
@@ -1734,22 +1735,23 @@ static void life_drip(const float *v, int tint) {
     }
 }
 /* a flame at v[0], v[1] (the torch's top), v[2] its size (1: about 7 pixels tall): tongues that rise, narrow and redden,
-   leaning together as the air moves, and the wall around lit by it, trembling. The torch is painted unlit (Knight Lore,
+   leaning together as the air moves, and the wall around lit by it, trembling; a size below 0 burns downwards (Pyjamarama's
+   upside down room). The torch is painted unlit (Knight Lore,
    the user: "Torce, occhi e gocce") */
 static void life_flame(const float *v, int tint) {
-    float t = (float)frame_no / 50, s = v[2], a = v[0] * 1.7f + v[1];
+    float t = (float)frame_no / 50, s = (float)fabs(v[2]), d = v[2], a = v[0] * 1.7f + v[1];
     float f = .82f + .09f * (float)sin(t * 11.3f + a) + .06f * (float)sin(t * 17.9f + a * 1.7f) + .03f * (float)sin(t * 29 + a * .6f);
     float lean = 1.1f * (float)sin(t * 1.9f + a) + .7f * (float)sin(t * 5.3f + a * 2), tall = 1 + .2f * (float)sin(t * 8.3f + a) + .12f * (float)sin(t * 13.7f + a * 2);
-    spark((float[4]){ v[0], v[1] - 2 * s, 24 * s, .13f * f }, tint);          /* the wall */
-    spark((float[4]){ v[0], v[1] - 2 * s, 12 * s, .22f * f }, tint);
+    spark((float[4]){ v[0], v[1] - 2 * d, 24 * s, .13f * f }, tint);          /* the wall */
+    spark((float[4]){ v[0], v[1] - 2 * d, 12 * s, .22f * f }, tint);
     for (int i = 0; i < 6; i++) {
         float at = t * 1.7f + i / 6.f + a, u = (float)fmod(at, 1), w = 1 - u;   /* the sum first, as life_fireflies */
-        float x = v[0] + (lean * u * 1.3f + .5f * (float)sin(t * 7 + i * 2.1f) * w) * s, y = v[1] - (.6f + u * 6.4f * tall) * s;
+        float x = v[0] + (lean * u * 1.3f + .5f * (float)sin(t * 7 + i * 2.1f) * w) * s, y = v[1] - (.6f + u * 6.4f * tall) * d;
         if (u > .45f) spark((float[4]){ x, y, (.7f + 1.7f * w) * s, .5f * w + .08f }, 2);   /* with the yellow: orange */
         spark((float[4]){ x, y, (.7f + 1.7f * w) * s, u > .45f ? .4f * w + .05f : .62f * w + .1f }, tint);
     }
-    spark((float[4]){ v[0] + lean * .2f * s, v[1] - 1.5f * s, 1.9f * s, .85f * f }, tint);   /* its heart */
-    spark((float[4]){ v[0] + lean * .1f * s, v[1] - 1.1f * s, 1.1f * s, .5f * f }, 0);
+    spark((float[4]){ v[0] + lean * .2f * s, v[1] - 1.5f * d, 1.9f * s, .85f * f }, tint);   /* its heart */
+    spark((float[4]){ v[0] + lean * .1f * s, v[1] - 1.1f * d, 1.1f * s, .5f * f }, 0);
 }
 /* a puff of steam out of a vent at v[0], v[1], a second's jet every v[2] seconds, v[3] on, v[4] its size (1: about 20 pixels up),
    v[5] pixels it leans: rising slower and slower, wider, fainter (Alien 8, the user: "Metti animazioni ad entrambi") */
@@ -2003,8 +2005,12 @@ static void place_background(void) {   /* after drawing the frame */
         static uint8_t reach[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
         static uint8_t m[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];   /* 1 shows it, 2 a wall, 4 passable */
         static int queue[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
-        int n = 0, r = (game_bg_fill_gap + 1) / 2, pass = r ? 4 : 1;
+        int n = 0, r = (game_bg_fill_gap + 1) / 2, pass = r ? 4 : 1, top = cy0;
         memset(reach, 0, SW * SH);
+        if (game_bg_fill_top + BORDER > cy0) {   /* above it (a panel) everything shows it */
+            cy0 = game_bg_fill_top + BORDER;
+            memset(reach, 1, SW * cy0);
+        }
         for (int y = cy0; y < cy1; y++)
             for (int x = cx0; x < cx1; x++) {
                 int ink, hy;
@@ -2054,6 +2060,7 @@ static void place_background(void) {   /* after drawing the frame */
                             if (nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && !reach[ny * SW + nx] && (m[ny * SW + nx] & 1))
                                 reach[ny * SW + nx] = 2;
                         }
+        cy0 = top;
         bg_reach = reach;
     } else
         bg_reach = NULL;
@@ -2081,6 +2088,8 @@ static void place_background(void) {   /* after drawing the frame */
                         int nx = x + dx, ny = y + dy;
                         ok = nx >= cx0 && nx < cx1 && ny >= cy0 && ny < cy1 && e[ny * SW + nx];
                     }
+                if (x < game_bg_clear_area[0] + BORDER || x >= game_bg_clear_area[0] + game_bg_clear_area[2] + BORDER
+                    || y < game_bg_clear_area[1] + BORDER || y >= game_bg_clear_area[1] + game_bg_clear_area[3] + BORDER) ok = 1;
                 o[y * SW + x] = (uint8_t)(ok && s[y * SW + x]);
             }
         bg_clear = o;
@@ -2183,6 +2192,33 @@ static void place_background(void) {   /* after drawing the frame */
                 if (nc <= 3 && from >= 0)
                     for (int j = 0; j < nc; j++) dith[comp[j]] = dith[from], dph[comp[j]] = dph[from];
             }
+        for (int g = 0; game_bg_dither_ink >= 0 && g < 4; g++) {   /* dither_ink: the dots cut short by a figure or by the
+                                                                      area's edge (and the paper between them) join the face by them */
+            uint32_t dot = palette[game_bg_dither_ink & 7] & 0xFFFFFF, dot2 = palette[(game_bg_dither_ink & 7) + 8] & 0xFFFFFF;
+            for (int y = dy0; y < dy1; y++)
+                for (int x = dx0; x < dx1; x++) {
+                    int at = y * SW + x, n = -1, no = 0;
+#define DOTS(i) ((pix[i] >> 24) != 0xFE && ((pix[i] & 0xFFFFFF) == dot || (pix[i] & 0xFFFFFF) == dot2))
+                    int ink = DOTS(at);
+                    if (dith[at] || (!ink && (pix[at] >> 24) != 0xFE) || (!ink && bg_clear && bg_clear[at])) continue;
+                    for (int k = 0; k < 9 && !no; k++) {
+                        int dx = k % 3 - 1, dy = k / 3 - 1, nx = x + dx, ny = y + dy, i = ny * SW + nx;
+                        if (nx < dx0 || nx >= dx1 || ny < dy0 || ny >= dy1) continue;
+                        if (dith[i] && !(dith[i] & 0x80) && (dx == 0 || dy == 0 || (ink && n < 0))) n = i;   /* a dot: by a corner too */
+                        no = !ink && (pix[i] >> 24) != 0xFE && !DOTS(i);   /* paper by a figure: its own */
+                    }
+                    for (int q = 0; q < 4 && ink && !no; q++) {   /* a square of the colour: a figure's (a shadow), no dots */
+                        int i = (y - (q >> 1)) * SW + x - (q & 1);
+                        no = x - (q & 1) >= dx0 && x - (q & 1) + 1 < dx1 && y - (q >> 1) >= dy0 && y - (q >> 1) + 1 < dy1
+                             && DOTS(i) && DOTS(i + 1) && DOTS(i + SW) && DOTS(i + SW + 1);
+                    }
+#undef DOTS
+                    if (n >= 0 && !no) dith[at] = (uint8_t)(dith[n] | 0x80), dph[at] = dph[n];
+                    else if (ink && !no && g == 3) dith[at] = 0x80 | 0x7F;   /* no face by it (the tip of a block at the edge): the ground */
+                }
+            for (int y = dy0; y < dy1; y++)
+                for (int x = dx0; x < dx1; x++) dith[y * SW + x] &= 0x7F;
+        }
     }
     static uint8_t edgec[(256 + 2 * BORDER_MAX) * (192 + 2 * BORDER_MAX)];
     int edged = game_bg_edge[2] > 0;
@@ -2719,20 +2755,28 @@ static void render(void) {
                 if ((a & 0x80) && flash) { for (int i = 0; i < 8; i++) *out++ = (b & (0x80 >> i)) ? pap : ink; continue; }
                 if (game_clash_solid) {   /* sprite_xor sprites in front, whole: their own pixels, then their inside */
                     const uint8_t *id = px_id + y * 256 + x * 8, *cov = px_cov + y * 256 + x * 8;
-                    int any = 0;
+                    int any = 0, rim = 0;
                     for (int i = 0; i < 8; i++) any |= id[i] | cov[i];
+                    /* whole: the room's pixels of its colour that touch it go clear (not under its feet: the floor),
+                       else on a solid thing of that colour nothing told it apart (Wally on the yellow worktop) */
+                    for (int i = 0; game_clash_whole && b && i < 8; i++)
+                        if (!id[i] && !cov[i] && (b & (0x80 >> i)) && (q[i] & PX_KNOWN) && (q[i] & 7) == (id_ink[game_clash_whole] & 7)
+                            && ((x * 8 + i > 0 && cov[i - 1] == game_clash_whole) || (x * 8 + i < 255 && cov[i + 1] == game_clash_whole)
+                                || (y < 191 && cov[i + 256] == game_clash_whole))) rim |= 0x80 >> i;
+                    any |= rim;
                     if (any && !(hid && game_clash_hide)) {   /* hide: below, as the other pixels */
                         const uint8_t *base = px_base + y * 256 + x * 8;
                         for (int i = 0; i < 8; i++) {
                             int c = id_ink[id[i]] & 15, lit = b & (0x80 >> i);
                             /* a sprite the colour of what it is on, bright or not, would vanish (Pyjamarama's creatures
                                on the yellow cupboard): on that paper the cell's ink; where its XOR cleared pixels of
-                               that colour they stay clear and inside it those pixels stay, as in the original */
-                            int same = cov[i] && lit && (q[i] & PX_KNOWN) && (q[i] & 7) == (id_ink[cov[i]] & 7);
-                            *out++ = !id[i] ? (cov[i] && !same ? pap
+                               that colour they stay clear and inside it those pixels stay, as in the original; but for
+                               [clash] whole, always whole (Wally on the banister's yellow posts) */
+                            int same = cov[i] && cov[i] != game_clash_whole && lit && (q[i] & PX_KNOWN) && (q[i] & 7) == (id_ink[cov[i]] & 7);
+                            *out++ = !id[i] ? ((cov[i] && !same) || (rim & (0x80 >> i)) ? pap
                                                : !lit ? PAPER(pap) : INKP((q[i] & PX_KNOWN) ? palette[q[i] & 15] : ink, pap))
                                    : (c & 7) == (cell_paper[(y >> 3) * 32 + x] & 7) ? INKP(ink, pap)
-                                   : !lit && (base[i] & PX_KNOWN) && (base[i] & 7) == (c & 7) ? pap
+                                   : !lit && id[i] != game_clash_whole && (base[i] & PX_KNOWN) && (base[i] & 7) == (c & 7) ? pap
                                    : INKP(palette[c], pap);
                         }
                         continue;
