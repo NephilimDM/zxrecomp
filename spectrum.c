@@ -3570,10 +3570,11 @@ static const StateBlock state_blocks[] = {
 #define STATE_BLOCKS (sizeof state_blocks / sizeof state_blocks[0])
 typedef struct { char magic[4]; uint32_t version, game, size; uint16_t w[12]; uint8_t b[4]; uint32_t rc; uint64_t t, next; } StateHead;
 static uint32_t state_game(void) { return crc32(mem_init, sizeof mem_init) ^ crc32(codemap, sizeof codemap) * 3; }
-static uint32_t state_size(void) {   /* the blocks, then [bank]'s: paged in or not, and the 16K not in */
+#define STATE_LINES (game_bg_lines ? (uint32_t)sizeof bg_line : 0)
+static uint32_t state_size(void) {   /* the blocks, then [bank]'s: paged in or not, and the 16K not in; then [backgrounds.lines]' */
     uint32_t n = 0;
     for (size_t i = 0; i < STATE_BLOCKS; i++) n += (uint32_t)state_blocks[i].n;
-    return n + (game_bank_len ? 1 + (uint32_t)sizeof bank_other : 0);
+    return n + (game_bank_len ? 1 + (uint32_t)sizeof bank_other : 0) + STATE_LINES;
 }
 static void slot_path(int slot, const char *ext, char path[MAX_PATH]) {   /* "Alien 8.state1", ".state1.bmp" */
     char e[24];
@@ -3592,6 +3593,7 @@ static int state_save(int slot, uint16_t ret) {
     ok = fwrite(&h, sizeof h, 1, f) == 1;
     for (size_t i = 0; i < STATE_BLOCKS && ok; i++) ok = fwrite(state_blocks[i].p, 1, state_blocks[i].n, f) == state_blocks[i].n;
     if (game_bank_len && ok) ok = fwrite(&bank_in, 1, 1, f) == 1 && fwrite(bank_other, 1, sizeof bank_other, f) == sizeof bank_other;
+    if (ok) ok = fwrite(bg_line, 1, STATE_LINES, f) == STATE_LINES;
     if (fclose(f) != 0 || !ok || !MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING)) { remove(tmp); return 0; }
     state_plain = 1; render(); state_plain = 0;   /* the slot's picture: the game, no menu or toast (it is drawn again next frame) */
     slot_path(slot, ".bmp", path);
@@ -3613,14 +3615,17 @@ static int state_load(int slot) {
     slot_path(slot, "", path);
     if ((d = read_file(path, &len)) == NULL) return 0;
     memcpy(&h, d, len >= (long)sizeof h ? sizeof h : 0);
-    uint32_t no_ay = game_bank_len ? 0 : state_size() - (uint32_t)(sizeof ay_r + sizeof ay_sel);   /* a slot saved by 0.4.5: all but the AY at the end */
+    uint32_t no_lines = state_size() - STATE_LINES;   /* a slot saved before the lines were in it: they stay bright until the next room */
+    uint32_t no_ay = game_bank_len ? 0 : no_lines - (uint32_t)(sizeof ay_r + sizeof ay_sel);   /* a slot saved by 0.4.5: all but the AY at the end */
     if (len < (long)sizeof h || memcmp(h.magic, "ZXST", 4) || h.version != 1 || h.game != state_game()
-        || (h.size != state_size() && h.size != no_ay) || len != (long)(sizeof h + h.size)) { free(d); return -1; }
+        || (h.size != state_size() && h.size != no_lines && h.size != no_ay) || len != (long)(sizeof h + h.size)) { free(d); return -1; }
     const uint8_t *q = d + sizeof h;
     size_t nb = h.size == no_ay ? STATE_BLOCKS - 2 : STATE_BLOCKS;
     memset(ay_r, 0, sizeof ay_r); ay_sel = 0;
     for (size_t i = 0; i < nb; i++) { memcpy(state_blocks[i].p, q, state_blocks[i].n); q += state_blocks[i].n; }
     if (game_bank_len) { bank_in = *q++; memcpy(bank_other, q, sizeof bank_other); q += sizeof bank_other; }
+    bg_line_clear();
+    if (h.size == state_size()) memcpy(bg_line, q, STATE_LINES);
     free(d);
     Pair *r[] = { &af, &bc, &de, &hl, &af2, &bc2, &de2, &hl2, &ix, &iy };
     for (int i = 0; i < 10; i++) r[i]->w = h.w[i];
