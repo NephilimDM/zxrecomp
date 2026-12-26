@@ -23,6 +23,11 @@
     "env": { "ZXRECOMP_DATA": "{data}" }
   },
   "saves": ["{data}/settings.json", "{data}/Games/*.hiscore", "{data}/Games/*.ini"],
+  "system": {
+    "windows": { "version": "10", "minimum": { "os": "Windows 10 or 11, 64-bit" } },
+    "linux": { "glibc": "2.35", "minimum": { "os": "Linux (64-bit, X11 or Wayland desktop, glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later)" } },
+    "notes": "OpenGL 2 for shaders (without it the game still runs, without shaders)."
+  },
   "games": [
     { "id": "alien8", "name": "Alien 8", "args": ["--select", "alien8"], "opens": "launcher" },
     { "id": "antattack", "name": "Ant Attack", "args": ["--select", "antattack"], "opens": "launcher" },
