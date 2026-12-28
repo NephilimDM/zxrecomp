@@ -8,7 +8,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 
 ## Enhanced: the games painted again
 
-**Enhanced** is a graphics mode of our own: 46 of the 47 games painted again (all but Elite, whose Enhanced is the painted space behind its ships). The game underneath is the original, instruction for instruction and at its own speed: only what you see changes.
+**Enhanced** is a graphics mode of our own. The game underneath is the original, instruction for instruction and at its own speed: only what you see changes.
 
 - **256 colours instead of the Spectrum's 15:** the characters, the enemies, the objects, the rooms and the panels are painted again dot by dot, in the colours things really have, with light and shade
 - **No colour clash:** everybody keeps their own colours, whoever they walk past
