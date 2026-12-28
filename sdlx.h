@@ -24,15 +24,17 @@
 SDL_FUNCS
 #undef X
 
-#define SDL_Init sdl_SDL_Init
+/* & 1: a function that returns a bool sets only al, and TinyCC 0.9.27 tests the whole of eax: whatever SDL left above it made a
+   false true, and the loop on SDL_PollEvent never ended (issue 3, on SteamOS). So for each bool that is read, a new one too. */
+#define SDL_Init(...) (sdl_SDL_Init(__VA_ARGS__) & 1)
 #define SDL_Quit sdl_SDL_Quit
 #define SDL_GetError sdl_SDL_GetError
 #define SDL_CreateWindow sdl_SDL_CreateWindow
 #define SDL_SetWindowTitle sdl_SDL_SetWindowTitle
 #define SDL_SetWindowFullscreen sdl_SDL_SetWindowFullscreen
 #define SDL_GetWindowFlags sdl_SDL_GetWindowFlags
-#define SDL_GetWindowSize sdl_SDL_GetWindowSize
-#define SDL_GetWindowSizeInPixels sdl_SDL_GetWindowSizeInPixels
+#define SDL_GetWindowSize(...) (sdl_SDL_GetWindowSize(__VA_ARGS__) & 1)
+#define SDL_GetWindowSizeInPixels(...) (sdl_SDL_GetWindowSizeInPixels(__VA_ARGS__) & 1)
 #define SDL_SetWindowSize sdl_SDL_SetWindowSize
 #define SDL_GetWindowProperties sdl_SDL_GetWindowProperties
 #define SDL_CreateSurfaceFrom sdl_SDL_CreateSurfaceFrom
@@ -41,7 +43,7 @@ SDL_FUNCS
 #define SDL_GetPointerProperty sdl_SDL_GetPointerProperty
 #define SDL_GetPrimaryDisplay sdl_SDL_GetPrimaryDisplay
 #define SDL_GetDisplayContentScale sdl_SDL_GetDisplayContentScale
-#define SDL_PollEvent sdl_SDL_PollEvent
+#define SDL_PollEvent(...) (sdl_SDL_PollEvent(__VA_ARGS__) & 1)
 #define SDL_AddEventWatch sdl_SDL_AddEventWatch
 #define SDL_GetKeyboardState sdl_SDL_GetKeyboardState
 #define SDL_GetKeyboardFocus sdl_SDL_GetKeyboardFocus
@@ -55,12 +57,12 @@ SDL_FUNCS
 #define SDL_PutAudioStreamData sdl_SDL_PutAudioStreamData
 #define SDL_GetAudioStreamQueued sdl_SDL_GetAudioStreamQueued
 #define SDL_GetAudioStreamDevice sdl_SDL_GetAudioStreamDevice
-#define SDL_GetAudioDeviceFormat sdl_SDL_GetAudioDeviceFormat
+#define SDL_GetAudioDeviceFormat(...) (sdl_SDL_GetAudioDeviceFormat(__VA_ARGS__) & 1)
 #define SDL_GetGamepads sdl_SDL_GetGamepads
 #define SDL_OpenGamepad sdl_SDL_OpenGamepad
 #define SDL_CloseGamepad sdl_SDL_CloseGamepad
 #define SDL_GetGamepadID sdl_SDL_GetGamepadID
-#define SDL_GetGamepadButton sdl_SDL_GetGamepadButton
+#define SDL_GetGamepadButton(...) (sdl_SDL_GetGamepadButton(__VA_ARGS__) & 1)
 #define SDL_GetGamepadAxis sdl_SDL_GetGamepadAxis
 #define SDL_RumbleGamepad sdl_SDL_RumbleGamepad
 #define SDL_free sdl_SDL_free

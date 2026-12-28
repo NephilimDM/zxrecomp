@@ -5,6 +5,20 @@ Turns your own copy of a supported ZX Spectrum game into a native Windows game: 
 code is translated to C and compiled on your PC. No game is included: you need the game's
 tape (.tzx, .tap) or a snapshot of it (.z80, .sna, .szx).
 
+Enhanced: the games painted again
+---------------------------------
+The games have up to three graphics modes, and you go from one to the next at any moment:
+- Classic: as on the Spectrum.
+- Clash fix (33 games): the same, but the sprites keep their own colours in front of the scenery.
+- ENHANCED (all 47 games): every drawing painted again dot by dot in 256 colours, the
+  characters, the enemies, the objects, the rooms and the panels, in the colours things really
+  have, with light and shade; no colour clash; and the painted backgrounds behind. (In Elite the
+  painted space behind the ships, its lines as they are.)
+The game underneath is always the original, at its own speed: only what you see changes.
+To choose it: in the launcher, "Graphics" in a game's options (Y, or O on the keyboard) or, for every
+game, in the menu (START, or Esc); while you play, F10 (or F3), a click of the right stick, or Graphics
+in the game's menu (Esc). The games start in Classic until you choose, and remember your choice.
+
 How to use
 ----------
 1. Run "ZX Recomp.exe". It opens full screen (F11 or Alt+Enter: in a window) and works with a
@@ -27,14 +41,14 @@ How to use
 3. Choose and play. Left/right choose a game (or a click, or the mouse wheel), A plays it (Enter,
    or a click on the game chosen). Above the games, three filters: which games (ready to play,
    recent, not built yet), their order (title, year, publisher, last played) and which ones
-   have a feature (any, colour fix, background, synth music). LB/RB (Page Up/Down) light one,
+   have a feature (any, 256 colours, clash fix, background, synth music, AY music). LB/RB (Page Up/Down) light one,
    up/down change it, and the games follow at once; with the mouse, click a filter, its arrows,
    or turn the wheel over it. Next to the game: its facts, with how long you have played it.
    A snapshot starts the game where it was taken. A game with a save state shows Continue
    next to Play, with the slot and the day under it: X (C on the keyboard) starts the game from
    the slot saved last.
 4. Options. Y (O on the keyboard) opens the game's options: what it starts with (full screen,
-   the colour clash fix, the background, the border, the music on a synth, the shader, in the
+   the graphics (Classic, Clash fix, Enhanced), the background, the border, the music, stereo, the shader, in the
    games that have them; "Bezel (full screen)": the game inside a television with the box's
    art around it at full screen, a frame of The Bezel Project, downloaded from its GitHub
    pages the first time you switch it on, kept in the bezels folder, not part of ZX Recomp),
@@ -110,6 +124,12 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - The Way of the Exploding Fist (Melbourne House, 1985): "Way of the Exploding Fist, The
   (1985)(Melbourne House)" as .tzx, .tap or .z80, also its [a] and the Ricochet and Dro Soft
   re-releases (the Erbe re-releases have other code)
+- Batman (Ocean, 1986): "Bat Man (1986)(Ocean)(48K-128K)" as .tzx (= "Batman (Europe)"), also its
+  [SpeedLock 1] and [SpeedLock 4] .tzx, "v1", "v2" and "v3", the Erbe and Hit Squad re-releases and
+  some other dumps (its three .z80 have no 128K music: no AY); not "Batman - The
+  Movie", another game
+- Movie (Imagine, 1986): "M.O.V.I.E. (1986)(Imagine)" as .tzx (= "Movie (Europe)"), also its [a],
+  [a2], [a3] and [a6] .tzx, the Erbe re-release and some other dumps
 - Cookie (Ultimate Play the Game, 1983): "Cookie (1983)(Ultimate Play The Game)(16K)" as .tzx, .tap
   or .z80, also its [a] dumps and the Sinclair Research and Svenska re-releases
 - Firelord (Hewson Consultants, 1986): "Firelord (1986)(Hewson Consultants)" as .tzx, also its sides
@@ -198,8 +218,8 @@ In the games
 - Joystick: a game controller (Xbox, PlayStation, Switch, 8BitDo and the others SDL knows; A
   is the bottom button whatever its label), or arrows + right Ctrl
 - Esc, or BACK + START on the controller: the menu (the game waits; START and BACK alone act
-  when you let go of them, so opening the menu never does anything else). Shader, colour clash
-  fix, background, music, stereo, rumble (the controller shakes when you lose a life, take a blow...;
+  when you let go of them, so opening the menu never does anything else). Shader, graphics
+  (Classic, Clash fix, Enhanced), background, music, stereo, rumble (the controller shakes when you lose a life, take a blow...;
   on until you turn it off), border, full screen, the bezel (when the launcher gave the game
   one: its Bezel option), keys and controller, quit. Arrows or d-pad
   to choose and change, Enter or A, Esc or B back to the game. Mouse: right click opens
@@ -213,25 +233,25 @@ In the games
   rocket as new sounds, and back to the beeper
 - IK+'s music and sounds on the 128K's AY chip, as on a 128K or a 48K with an AY interface (a plain
   48K plays nothing)
-- Treasure Island Dizzy's and Fantasy World Dizzy's 128K music on the AY chip: the menu's Music
-  (or F7) goes Beeper, Synth (Treasure Island Dizzy's title tune) and AY; with AY the game plays
+- Batman's, Treasure Island Dizzy's and Fantasy World Dizzy's 128K music on the AY chip: the menu's Music
+  (or F7) goes Beeper, Synth (Batman's tunes, Treasure Island Dizzy's title tune) and AY; with AY the game plays
   its music as on a 128K. Turned to AY during a game, the music starts with its next tune
-- Stereo (off at first, in the menu or the launcher's options; 36 games): the sounds from
+- Stereo (off at first, in the menu or the launcher's options; 38 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 32 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 34 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
-- Backgrounds: painted pictures behind the game (all but Decathlon, Frankie, The Great Escape, Mikie
-  and Skool Daze), many games with one for each room, level or zone; in 26 of them the scene lives
+- Backgrounds: painted pictures behind the game, always there in Enhanced and, in Classic and Clash
+  fix, when you switch them on (Background, F4; not in Ant Attack, The Trap Door and Zombie Zombie, whose
+  walls and floors are painted in Enhanced only, nor in Frankie, Mikie and Skool Daze). Many games with one for each room, level or zone; in 26 of them the scene lives
   (torches, stars, dripping water, birds..., see each game below), the water of Cyclone and Tornado
-  Low Level moves with its waves; on and off with
-  F4 or in the menu. Elite: a planet of its own for every system, its sun, and the stars turning
+  Low Level moves with its waves. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
 - Shortcuts for the menu's items: F2 next shader, Shift+F2 list of shaders (also Enter on the
   menu's Shader), F5 reload
-  shaders, F3 colour clash fix (starts off; the games that have one), F4 background,
+  shaders, F3 or F10 graphics (Classic, Clash fix, Enhanced: those the game has), F4 background,
   F6 border (Full as on a TV, Mini, None), F7 music, F11 or Alt+Enter full screen, Pause
   to pause
 - Save states: four slots for each game. The menu's Save state and Load state (left and
@@ -239,7 +259,7 @@ In the games
   Continue (X, or C) starts the game from the slot saved last. They are the files
   "<game>.state1" to ".state4" next to the game, kept when the game is built again (a slot
   saved by an older build of the game cannot be loaded: it says so)
-- Controller: right stick left/right = shader, right stick click = colour clash fix
+- Controller: right stick left/right = shader, right stick click = graphics (Classic, Clash fix, Enhanced)
 - The Spectrum's keyboard on the screen, for who plays with the controller only: BACK opens and
   closes it, in every game, and it opens by itself where a game asks for a word (names in the high
   scores, the blackboards, mission codes, the cast's names in Skool Daze and Back to Skool). Stick or
@@ -288,12 +308,12 @@ Ant Attack: G girl, B boy; V walk, Symbol Shift (left Ctrl) and M turn, C jump, 
 throw a grenade (S short, G far), SPACE ENTER P 0 the four points of view. Controller:
 up walks, left/right turn, A or right trigger jump, X B Y grenades (short to far),
 LB RB two points of view, Y = girl and START = boy at the start; with LT held X the fourth
-throw, LB RB the other points of view. F4: a stone floor and frame, the walls as ruins.
+throw, LB RB the other points of view. Enhanced: the walls in old stone on the desert's sand.
 Knight Lore: 0 starts; the menu starts on Kempston with directional control: the stick or
 the arrows move Sabreman that way, A, right trigger or right Ctrl jump, B or M picks up
 or drops, START = start game. 1 in the menu for the keyboard: Z C B M turn left, X V N
 Symbol Shift turn right, row A-L forward, row Q-P jump, 1-0 pick up or drop. F3: Sabreman in white.
-F4: the castle's walls and floors, torches that light the wall round them, water that drips, eyes in
+F4: the castle's walls and floors, a wood round the rooms with trees, torches that light the wall round them, water that drips, eyes in
 the dark of the doors. F7: the tunes on a synth.
 Pentagram: 0 starts; the menu starts on Kempston: stick up or the up arrow walks, left/right
 turn, down or X jumps, A, right trigger or right Ctrl cast a spell, B or M picks up or drops,
@@ -339,12 +359,13 @@ Sabre Wulf: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 6 Interface 
 the menu starts on Kempston. Keys: Q left, W right, E down, R up, T sabre; Space or Caps Shift
 pauses. Controller: stick moves, A or right trigger swings the sabre, START = 0, LT pauses.
 F3: Sabreman and the creatures each in their own colour. F4: the jungle's night, with fireflies and
-eyes that open in the dark; the scores on thick leaves. F7: the tunes on a synth.
+eyes that open in the dark; the scores on bare earth. F7: the tunes on a synth.
 The Trap Door: any key leaves the title; on the controls menu C continues (it starts on
 J joystick: Kempston; K keys, R redefine), then L Learner Berk or S Super Berk. Keys: Z left,
 X right, Q up, A down, C pick up or drop, T tip, H hold (pause). Controller: stick walks,
 A or right trigger picks up or drops, B tips, LT holds, START = C, X = L, Y = S. F3: no solid blocks of
-colour where Berk or Drutt walks over the trap door. F7: the title tune on a synth.
+colour where Berk or Drutt walks over the trap door. Enhanced: the rooms' walls and floors painted in
+stone. F7: the title tune on a synth.
 Skool Daze: any key leaves the demo, then N (Y to give the cast your own names: C changes the one shown,
 ENTER goes to the next). Q up,
 A down, O left, P right; S sit, H hit, J jump, F fire the catapult, W write on a blackboard.
@@ -357,7 +378,7 @@ P right (Caps Shift: fast); S sit, H hit, J jump, F fire
 the catapult, W write, K kiss, M mount the bike, C catch a mouse or the frog, R release mice,
 D drop a stinkbomb, G fire the water pistol, T throw it away. Controller (choose K): stick
 walks, A or right trigger fires, B hits, X jumps, Y sits, LB writes, RB mounts the bike,
-START = K; with LT held A fires the water pistol, B drops a stinkbomb, X catches, Y releases the
+START = K, and at the cast's names START goes straight to the game; with LT held A fires the water pistol, B drops a stinkbomb, X catches, Y releases the
 mice, RB throws the pistol away. F4: a spring sky behind the playground and the windows, a
 flock of birds now and then. F7: the tunes on a synth.
 Underwurlde: 1 keyboard, 2 Kempston joystick, 3 cursor, 4 Interface II, 0 start; the menu starts
@@ -367,7 +388,7 @@ Controller: stick moves (up climbs and jumps), A or right trigger uses the weapo
 the rope, X picks up or drops, START = 0, LT pauses. F3: Sabreman, the creatures and the weapons
 each in their own colour (the furniture keeps the room's). F4: eight zones on the way down, from
 the castle's chapel to the basalt at the bottom: torches, dripping water, crystals that glow; the scores
-on black slate.
+on grey stone.
 The Way of the Exploding Fist: in the demo 1 one player (or Kempston fire), 2 two players,
 0 controls (keyboard, Sinclair or Kempston joystick, your own keys) and sound on or off. Player 1:
 the keys round S (W up, E, D right, C, X down, Z, A left, Q), and 1 with them for the other moves;
@@ -375,6 +396,20 @@ player 2: the keys round J (U up, I, K right, M, N down, B, H left, Y) and Space
 go back to the demo. Controller (player 1's keys): the stick presses W, X, A and D (a diagonal
 two of them), A or right trigger presses 1, START = 1. F4: a dawn sky and beaten earth in the two
 scenes outdoors, a flock of birds now and then. F7: the tune before each bout on a synth.
+Batman: first the joystick (it starts on Kempston; keys, or Fuller), then the menu: any key moves the
+cursor, ENTER selects. Keys: Q A O P move, 0, Symbol Shift, M, N or B jump, Shift, Z, X, C or V carry,
+Space both; 1 pauses (then Shift ends the game, any other key goes on). Controller: stick moves, A or
+right trigger jumps, B carries, START = ENTER, LT pauses (Y then ends the game). F3: Batman and the
+creatures in their own colours. F4: a panel under the equipment. F7: Beeper, Synth or AY (the 128K's
+music). Stereo: the sounds from where they happen. Rumble: a life lost.
+Movie: on the menu O the options (C changes one, any other key goes on), any other key starts. The
+stick walks; fire goes to the signs below, then does the one chosen; down goes back to walking. Keys:
+left Caps Shift, X, V, N or Symbol Shift, right Z, C, B, M or Space, up Q-P, down A-Enter, fire 1-0. The
+balloon sign: type what he says, then ENTER (with the controller the keyboard on the screen opens by
+itself). H stops the game; A, twice, gives it up. Controller: stick walks, A or right trigger is fire,
+START = ENTER, Y = O, X = C. F3: the detective in white, the rest in the room's colour. F4: a night street
+by a lamp on the menu, floors in the rooms. Stereo: the sounds from where they happen. Rumble: a punch, a
+shot, a life lost.
 Cookie: 1/2 players, 3 keyboard, 4 Kempston joystick, 5 cursor, 0 start; the menu starts on Kempston.
 Keys: Q left, W right, E down, R up, T throw flour; hold Caps Shift to pause. Controller: stick moves
 Charlie, A or right trigger throws flour, START = 0, LT (held) pauses. F3: Charlie, the ingredients
@@ -390,7 +425,7 @@ the teachers stay black over the hearts, the doors and the walls. F7: the tunes 
 The Great Escape: the menu starts on 2 Kempston joystick (1 keyboard: you define the keys, 3 Sinclair,
 4 Protek), 0 starts; Break or Caps Shift + Space starts a new game. Controller: stick moves, A or
 right trigger is fire: with up it picks up, with down it drops, with left or right it uses the first
-or the second item; START = 0. F7: the menu's march on a synth.
+or the second item; START = 0. F4: a hut's boards and the camp's earth round the picture. F7: the menu's march on a synth.
 Frankie Goes to Hollywood: the menu starts on 3 Kempston joystick (1 keyboard: you choose left,
 right, up, down and fire, then 1 to confirm; 2 AGF or Protek, 4 Interface 2), 0 starts.
 Controller: stick moves Frankie, A or right trigger is fire, START = 0. F3: Frankie and the other
@@ -398,8 +433,8 @@ characters keep their own colour in front of the furniture. F7: the menu's tune 
 Zombie Zombie: a control starts; on the menu E girl, R boy, T demo, Q joystick (K Kempston, S
 Sinclair, P Protek or cursor keys, the default). Keys: 5 6 7 8 move, 0 or the bottom row fire.
 Controller: stick or D-pad moves, A or right trigger is fire, START = 0; on the menu X girl, Y boy.
-F3: the zombies, the player and the helicopter keep their own colour in front of the buildings. F4:
-the city's walls as ruins on a stone floor. F7: the tunes on a synth.
+F3: the zombies, the player and the helicopter keep their own colour in front of the buildings.
+Enhanced: the city's walls in old stone on the desert's sand. F7: the tunes on a synth.
 Pyjamarama: any key leaves the title; on the menu 1 Sinclair joystick (6 7 0), 2 Kempston,
 3 define keys, ENTER starts. Keys: O left, P right, M jump; Caps Shift + Space goes back to the
 title. Controller: stick or D-pad walks, up, A or right trigger jumps, START = ENTER; it follows the
@@ -432,13 +467,13 @@ Daley Thompson's Decathlon, day 1 and day 2 (two games, the two programs of the 
 Y or N; then your name: M and N go round the letters, Symbol Shift picks one. Keys: N left foot
 and M right foot in turn to run, Symbol Shift jumps or throws. Controller: START = 2 (Kempston),
 left and right go round your name's letters and A picks one, then left and right in turn to run,
-A or right trigger jumps or throws. F7: the tunes (before each
+A or right trigger jumps or throws. F4: the stadium's grass, track and sky. F7: the tunes (before each
 event, at the end of the day) on a synth.
 Monty on the Run: on the menu up and down move the star, jump picks it: 1 the Freedom Kit (choose
 five things), 2 high scores, 3 play; or press 1, 2 or 3. Q W left and right, row Y-P up, row H-Enter
 down, row Space-B jump; 6 7 8 9 0 too (Sinclair joystick). Controller: stick moves, A or right
-trigger jumps, START plays. F3: Monty and the creatures in their own colours, Monty whole in front
-of the platforms and the pipes. F4: a picture behind each area (the house, the tunnel, the sewers,
+trigger jumps, START plays. F3: Monty and the creatures in their own colours, behind the platforms
+and the ladders as in the original. F4: a picture behind each area (the house, the tunnel, the sewers,
 the stars, the tree stump, the road, the harbour, the hall), with drops, dust, stars and the
 harbour's lighthouse. F7: the menu's tune on a synth.
 Chuckie Egg: S starts (once the title's text scrolls), then 1-4 players; R redefines the keys, I
@@ -504,7 +539,8 @@ at the bottom of the well), with torches, birds and glints on the water. F7: Bee
 Tornado Low Level: any key on the title, then the menu: 1 keyboard, 2 Interface II, 3 starts, 4
 instructions (it starts on a Kempston joystick). Keys: 1 up, Q down, G left, H right, X takes off
 and sweeps the wings, M the map, Z and P together abort the mission. Controller: stick forward
-dives, back climbs, left/right turn, A takes off and sweeps the wings, X the map, START = 3.
+dives, back climbs, left/right turn, A takes off and sweeps the wings, X the map, START = 3; it goes on
+working after 1 or 2 on the menu.
 F4: painted water with moving waves under the landscape (the sea, the rivers and the lakes).
 Rumble: a Tornado lost, a target destroyed.
 Trashman: 1 keyboard (cursor keys 5 6 7 8, 0 fire), 2 Kempston joystick, 3 Interface 2, 4 cursor

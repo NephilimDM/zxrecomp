@@ -6,18 +6,31 @@ C and compiled on your PC: the game runs natively, not in an emulator.
 No game is included. You need the game's tape (.tzx, .tap) or a snapshot of it (.z80, .sna, .szx). The launcher
 recognises the known releases (the TOSEC dumps) and builds each game it finds in your games folder, in a few seconds.
 
+## Enhanced: the games painted again
+
+**Enhanced** is a graphics mode of our own: 46 of the 47 games painted again (all but Elite, whose Enhanced is the painted space behind its ships). The game underneath is the original, instruction for instruction and at its own speed: only what you see changes.
+
+- **256 colours instead of the Spectrum's 15:** the characters, the enemies, the objects, the rooms and the panels are painted again dot by dot, in the colours things really have, with light and shade
+- **No colour clash:** everybody keeps their own colours, whoever they walk past
+- **The painted backgrounds** are always on, behind the play area, with their torches, stars, birds and dripping water
+
+Choose it in the launcher (*Graphics*, for every game or for one), or while you play: F10, the right stick's click or the game's menu go from **Classic** (as on the Spectrum) to **Clash fix** (the sprites keep their own colours, in the 33 games that need it) to **Enhanced**, at any moment of the game. The games start in Classic until you choose.
+
+The colours are ours and hold none of the game's drawings: those come from your copy, as everything else.
+
 ## Features
 
 - A full-screen launcher for a controller, the keyboard or the mouse: the games' screens, facts and videos (from a
   Batocera or RetroBat gamelist, if your games have one), each game's character walking along the bottom
 - The real 48K's timing, the screen's memory contention included: the games run and slow down as on the original,
   and the border's colour changes show where the beam was (stripes and flashes)
-- Colour clash fix: the sprites keep their own colours (in the games that have one)
-- Painted backgrounds behind the play area in 39 games, in many a picture for each room, level or zone (in Elite a planet of its own for every system); in 26 games the scene lives: torches and candles, stars that twinkle and fall, dripping water, fireflies, birds, a lighthouse, the diver's bubbles. And music on a synth instead of the beeper (in the games that have them)
-- The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
-- Stereo: the sounds from where they happen on the screen, on the beeper too (in 32 games), and the synth's voices and drums spread left and right (off at first)
+- Three graphics modes, switched at any moment: **Classic**, **Clash fix** and [**Enhanced**](#enhanced-the-games-painted-again), every drawing painted again in 256 colours. In Classic and Clash fix the painted backgrounds can be switched on by themselves (Background, F4)
+- Painted backgrounds behind the play area, in many games a picture for each room, level or zone (in Elite a planet of its own for every system); in 26 games the scene lives: torches and candles, stars that twinkle and fall, dripping water, fireflies, birds, a lighthouse, the diver's bubbles. In Ant Attack, Zombie Zombie and The Trap Door the walls and the floors themselves are painted, in Enhanced
+- Music on a synth instead of the beeper (in the games that have tunes)
+- The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Batman, Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 34 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 40 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 42 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
 - Cheats from the emulators' trainers, and high scores kept from one session to the next (in 23 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
@@ -27,6 +40,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Ant Attack (Quicksilva, 1983)
 - Atic Atac (Ultimate Play the Game, 1983)
 - Back to Skool (Microsphere, 1985)
+- Batman (Ocean Software, 1986)
 - Bruce Lee (U.S. Gold, 1985)
 - Chuckie Egg (A'n'F Software, 1983)
 - Cookie (Ultimate Play the Game, 1983)
@@ -49,6 +63,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - Manic Miner (Bug-Byte Software, 1983)
 - Mikie (Imagine Software, 1985)
 - Monty on the Run (Gremlin Graphics, 1985)
+- Movie (Imagine Software, 1986)
 - Pentagram (Ultimate Play the Game, 1986)
 - Pssst (Ultimate Play the Game, 1983)
 - Pyjamarama (Mikro-Gen, 1984)
@@ -96,6 +111,8 @@ window, sound and controllers through SDL 3, the picture through OpenGL and libr
 From the source tree, `launcher.bat` runs the launcher (Python 3.12; PySide6, SkoolKit and Pillow from
 `third_party/python`).
 
+The sources of Enhanced and its 256 colours are not in this repository for now.
+
 ## Licence
 
 ZX Recomp is free software under the GNU General Public License version 3 (`LICENSE`).
@@ -106,5 +123,8 @@ shader presets from libretro/slang-shaders (licences in each file). The Linux re
 and the Linux kernel's headers and start files the games are built with (LGPL-2.1-or-later, GPL-2.0 with the Linux
 syscall note). Several recipes use instruction addresses from
 disassemblies made with SkoolKit by Richard Dymond, nzeemin and Rasmus M (Elite).
+
+The games in 256 colours follow the idea of Spec256 (Inigo Ayo and David Goti), and the way Alberto Conde's Spec256 core for
+MiSTer (GPL-3.0) carries the colours along with the game's instructions. The colours are our own.
 
 ZX Recomp is not affiliated with the games' publishers or rights holders; the games' names belong to their owners.
