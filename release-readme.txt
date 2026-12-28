@@ -13,7 +13,7 @@ The games have up to three graphics modes, and you go from one to the next at an
 - ENHANCED (all 47 games): every drawing painted again dot by dot in 256 colours, the
   characters, the enemies, the objects, the rooms and the panels, in the colours things really
   have, with light and shade; no colour clash; and the painted backgrounds behind. (In Elite the
-  painted space behind the ships, its lines as they are.)
+  ships, the stations and the rocks are solid, lit by the system's sun, in place of their lines.)
 The game underneath is always the original, at its own speed: only what you see changes.
 To choose it: in the launcher, "Graphics" in a game's options (Y, or O on the keyboard) or, for every
 game, in the menu (START, or Esc); while you play, F10 (or F3), a click of the right stick, or Graphics
@@ -227,7 +227,8 @@ In the games
 - Cheats: the menu's Cheats item opens their page (infinite lives and the like, from the
   emulators' trainers, and a few found in the games' code; each game its own, all off at start;
   Esc or B back to the menu)
-- F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on)
+- F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on;
+  up and down scroll it where there is more than fits)
 - Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
   Egg's tunes, the first two Dizzy games' title tunes, Travel with Trashman's tune and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper

@@ -3,12 +3,24 @@
 ZX Recomp turns your own copy of a ZX Spectrum game into a native Windows or Linux game. The game's Z80 code is translated to
 C and compiled on your PC: the game runs natively, not in an emulator.
 
+| ![Batman, Classic](docs/screenshots/batman-classic.png) | ![Batman, Enhanced](docs/screenshots/batman-enhanced.png) |
+|:---:|:---:|
+| Batman, Classic | Batman, Enhanced |
+
 No game is included. You need the game's tape (.tzx, .tap) or a snapshot of it (.z80, .sna, .szx). The launcher
 recognises the known releases (the TOSEC dumps) and builds each game it finds in your games folder, in a few seconds.
 
 ## Enhanced: the games painted again
 
 **Enhanced** is a graphics mode of our own. The game underneath is the original, instruction for instruction and at its own speed: only what you see changes.
+
+| ![Knight Lore, Enhanced](docs/screenshots/knight-lore.png) | ![The Great Escape, Enhanced](docs/screenshots/the-great-escape.png) | ![Head over Heels, Enhanced](docs/screenshots/head-over-heels.png) |
+|:---:|:---:|:---:|
+| Knight Lore | The Great Escape | Head over Heels |
+| ![R-Type, Enhanced](docs/screenshots/r-type.png) | ![Bruce Lee, Enhanced](docs/screenshots/bruce-lee.png) | ![Sabre Wulf, Enhanced](docs/screenshots/sabre-wulf.png) |
+| R-Type | Bruce Lee | Sabre Wulf |
+| ![Skool Daze, Enhanced](docs/screenshots/skool-daze.png) | ![Movie, Enhanced](docs/screenshots/movie.png) | ![Elite, Enhanced](docs/screenshots/elite.png) |
+| Skool Daze | Movie | Elite |
 
 - **256 colours instead of the Spectrum's 15:** the characters, the enemies, the objects, the rooms and the panels are painted again dot by dot, in the colours things really have, with light and shade
 - **No colour clash:** everybody keeps their own colours, whoever they walk past
