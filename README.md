@@ -129,8 +129,6 @@ window, sound and controllers through SDL 3, the picture through OpenGL and libr
 From the source tree, `launcher.bat` runs the launcher (Python 3.12; PySide6, SkoolKit and Pillow from
 `third_party/python`).
 
-The sources of Enhanced and its 256 colours are not in this repository for now.
-
 ## Licence
 
 ZX Recomp is free software under the GNU General Public License version 3 (`LICENSE`).
