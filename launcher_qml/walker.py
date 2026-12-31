@@ -2,8 +2,9 @@
 copy, in the game's exe): where it is and which frame, in the window's pixels, for Main.qml to draw. Once the Tk Big
 Picture's walk (launcher_bp.py, gone with the Tk launcher), step for step.
 
-On the buttons' line: walking (Willy), flying above it with a bob (fly: Jetman), hopping along it (jump), jumping the
-game's things on it (props: Willy's plants); or behind the page in the corner right of the facts: swimming across
+On the buttons' line: walking (Willy), flying above it with a bob (fly: Jetman), hopping along it (jump), only hopping,
+still between one hop and the next (hops: the flea), jumping the
+game's things on it (props: Willy's plants) or going in at one and out of another (doors: Booty's Jim); or behind the page in the corner right of the facts: swimming across
 (swim: the diver), down the diagonals in a zigzag round the game's things (zigzag: Horace, the isometric heroes), or
 taking off from its bottom, up and away (takeoff: Travel with Trashman's lorry, drawn from behind).
 Positions in the Spectrum's pixels: x from the line's left end (on it), else from the window's top left; drawn at k
@@ -25,6 +26,7 @@ TAKEOFF, AWAY = (1650, 640, 1895, 130), 8   # the takeoff: the drawing's middle 
 # many seconds, to a ninth of its size
 WALK_HOP, WALK_JUMP, WALK_LEAP = 12, 36, 18   # frames a hop (jump), one every WALK_JUMP frames; a jump over a prop: as
 # long as Manic Miner's (18 frames)
+DOOR_AWAY, DOOR_OUT = 8, 6   # frames gone behind a door, then standing at the one he came out of
 
 
 class Sprite:
@@ -68,6 +70,7 @@ class Walker:
         self.x = self.y = 0.0
         self.way, self.k_frame, self.t, self.run, self.hop, self.leap, self.due = 1, 0, 0, 0, None, WALK_LEAP, 0.0
         self.flown = 0.0   # seconds of the takeoff
+        self.door = None   # frames since he went in at a door (None: walking)
         self.prev = (0.0, 0.0)   # the position before the last step (swim, zigzag: drawn gliding to the next)
         self.scale = 1
         self.obstacles = []
@@ -108,7 +111,7 @@ class Walker:
                     self.zigzag_top()
                     self.way, self.run = random.choice((-1, 1)), random.uniform(40, 120)
         self.sprite, self.game, self.mode, self.scale, self.line = sprite, g['name'], mode, k, line
-        self.hop, self.obstacles = None, []
+        self.hop, self.door, self.obstacles = None, None, []
         props = sprite.props
         if line:
             end = (self.X(1824) - self.X(96)) // k - w
@@ -117,6 +120,10 @@ class Walker:
                 px, py, pw, ph, box = props[j % len(props)]
                 self.obstacles.append({'x': int(end * f), 'y': self.Y(LINE_Y) / k - ph, 'box': box, 'h': ph,
                                        'prop': j % len(props)})
+            self.go = 0   # this hop's way (hops): none yet, and not on a prop, wherever the last game's walker was
+            for m in self.middles() if spec.get('hops') else ():
+                if abs(m - self.x) < spec['over'] / 2:
+                    self.x = m - self.way * spec['over'] / 2
         else:
             x0, y0, x1, y1 = CORNER
             self.x = max(self.X(x0) / k, min(self.X(x1) / k - w, self.x))
@@ -178,6 +185,9 @@ class Walker:
         return max(WALK_LEAP, min(48, math.ceil(over / math.sqrt(1 - tall / top)) if top > tall else 48))
 
     def hop_at(self, t):   # (steps into the hop at step t, the hop's length)
+        still = self.sprite.spec.get('hops')   # steps between two hops
+        if still:
+            return t % (still + WALK_HOP) - still, WALK_HOP
         if self.sprite.spec.get('props'):
             return (t - self.hop if self.hop is not None else 0), self.leap
         return t % WALK_JUMP - (WALK_JUMP - WALK_HOP), WALK_HOP
@@ -191,6 +201,35 @@ class Walker:
             top = self.top()
             return top * 4 * up * (hop - up) / hop ** 2 if 0 < up < hop else 0
         return 0
+
+    def middles(self):   # where the walker is when its middle is at each prop's
+        return [ob['x'] + (ob['box'][0] + ob['box'][2]) / 2 - self.sprite.w / 2 for ob in self.obstacles]
+
+    def aim(self, end):
+        """How far the next hop of one that only hops goes (Bugaboo's flea): over the prop before it, its middle there;
+        else its share of the way, in hops as even as they come, to where it takes off for the next prop, or to the line's end."""
+        spec = self.sprite.spec
+        usual, over = WALK_STEP * spec.get('speed', 1) * (WALK_HOP - 1), spec.get('over', 0)
+        if (end - self.x if self.way > 0 else self.x) < 1:
+            self.way = -self.way
+        ahead = min(((m - self.x) * self.way for m in self.middles() if (m - self.x) * self.way > 0), default=None)
+        far = (end - self.x if self.way > 0 else self.x) if ahead is None else ahead - over / 2
+        return far / max(1, round(far / usual)) if far >= 1 else ahead + over / 2
+
+    def through(self):
+        """In at a door when he comes to its middle, out of another a moment later: True while he does not walk."""
+        middles = self.middles()
+        if self.door is None:
+            here = [m for m in middles if 0 < (m - self.x) * self.way <= WALK_STEP]
+            if here:
+                self.x, self.door = here[0], 0
+            return bool(here)
+        self.door += 1
+        if self.door == DOOR_AWAY:
+            self.x, self.k_frame = random.choice([m for m in middles if m != self.x]), 0
+        elif self.door == DOOR_AWAY + DOOR_OUT:
+            self.door = None
+        return True
 
     def step(self):
         sp = self.sprite
@@ -231,8 +270,10 @@ class Walker:
             if (self.y + h) * k > self.Y(y1):   # at the corner's bottom: again from its top
                 self.zigzag_top()
                 self.prev = (self.x, self.y)
+        elif spec.get('doors') and self.through():
+            self.prev = (self.x, self.y)
         else:
-            if self.obstacles and self.hop is None:
+            if self.obstacles and self.hop is None and spec.get('jump') and not spec.get('hops'):
                 box, frame = self.box()
                 me = box + sp.centres[0 if self.way > 0 else 1][frame]
                 for ob in self.obstacles:
@@ -242,6 +283,14 @@ class Walker:
                         self.hop, self.leap = self.t, leap
                         break
             end = (self.X(1824) - self.X(96)) // k - w
+            if spec.get('hops'):   # its first frame still, its second about to go, the air's in the hop
+                up = self.hop_at(self.t)[0]
+                self.k_frame = int(up > -5)
+                if up == 0:
+                    self.go = self.aim(end) / (WALK_HOP - 1)
+                self.x = max(0, min(end, self.x + self.way * self.go * (up > 0)))
+                self.prev = (self.x, self.y)
+                return
             shifted, moves, cyc = spec.get('shifted'), spec.get('moves'), self.cycle(n)
             if moves:
                 step = moves[self.k_frame % n]
@@ -285,6 +334,8 @@ class Walker:
                     frame = n + min(sp.spec['air'] - 1, int(sp.spec['air'] * up / hop))
                 elif sp.spec['air'] > 1 and self.lift(self.t + f + 0.05) < lift:
                     frame = n + 1
+            if self.door is not None:   # gone, then standing at the other door, facing us (the frame after the walk's)
+                return {'frame': n, 'mirror': False, 'alpha': int(self.door >= DOOR_AWAY), 'x': round(x), 'y': round(y), 'z': 0}
             z = 0
         else:
             px, py = self.prev

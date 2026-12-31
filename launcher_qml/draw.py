@@ -30,6 +30,15 @@ def with_corners(im, r):
     return im
 
 
+def star(d, fill):
+    """The favourites' star, d wide, on a slightly larger one in the window's dark: it shows on any picture."""
+    im = Image.new('RGBA', (d * SS, d * SS), (0, 0, 0, 0))
+    for size, colour in ((0.5, BG), (0.39, fill)):
+        ImageDraw.Draw(im).polygon([(d * SS * (0.5 + r * math.sin(math.pi * i / 5)), d * SS * (0.53 - r * math.cos(math.pi * i / 5)))
+                                    for i in range(10) for r in (size * (0.45 if i % 2 else 1),)], fill=colour)
+    return im.resize((d, d), Image.LANCZOS)
+
+
 def rainbow(w, h):
     """The rainbow's colours across a w x h picture, slanted as its stripes: red at the top left, blue at the bottom
     right (the user: the cursor rainbow, not white)."""

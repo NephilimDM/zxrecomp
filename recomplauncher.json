@@ -75,6 +75,12 @@
     { "id": "tll", "name": "Tornado Low Level", "args": ["--select", "tll"], "opens": "launcher" },
     { "id": "trashman", "name": "Trashman", "args": ["--select", "trashman"], "opens": "launcher" },
     { "id": "travelwithtrashm", "name": "Travel with Trashman", "args": ["--select", "travelwithtrashman"], "opens": "launcher" },
-    { "id": "horacespiders", "name": "Horace and the Spiders", "args": ["--select", "horacespiders"], "opens": "launcher" }
+    { "id": "horacespiders", "name": "Horace and the Spiders", "args": ["--select", "horacespiders"], "opens": "launcher" },
+    { "id": "booty", "name": "Booty", "args": ["--select", "booty"], "opens": "launcher" },
+    { "id": "bugaboo", "name": "Bugaboo (The Flea)", "args": ["--select", "bugaboo"], "opens": "launcher" },
+    { "id": "gunfright", "name": "Gunfright", "args": ["--select", "gunfright"], "opens": "launcher" },
+    { "id": "hypersports", "name": "Hyper Sports", "args": ["--select", "hypersports"], "opens": "launcher" },
+    { "id": "shortcircuit", "name": "Short Circuit", "args": ["--select", "shortcircuit"], "opens": "launcher" },
+    { "id": "tirnanog", "name": "Tir Na Nog", "args": ["--select", "tirnanog"], "opens": "launcher" }
   ]
 }

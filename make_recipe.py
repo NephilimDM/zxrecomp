@@ -2,6 +2,7 @@
 """Turns a game of games/ into a launcher recipe.
 
     python -P make_recipe.py <game> [<recipe name> [<edition>]]
+    python -P make_recipe.py --all        every recipe of recipes/ again, eight games at a time (make_release.ps1)
 
 Writes recipes/<name>/recipe.toml (games/<game>/game.toml's values without the skool file and
 the tape, and without its comments, which describe the original game's code) and, for games
@@ -17,8 +18,10 @@ there is no code.txt).
 import json
 import os
 import re
+import subprocess
 import sys
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)   # recomp.py next to this file (python -P leaves the script's folder out)
@@ -26,7 +29,25 @@ from recomp import (ROM48, SNAPSHOTS, apply_copies, code_crc, fix_bytes, jpeg_ba
                     load_snapshot, load_tape, parse_skool, skool_from_ctl, start_memory, translate)
 
 
+def remake(name):
+    """A folder of recipes/ made again, its editions in turn (they write the same pictures): what was said, 0 if all went well."""
+    said, wrong = '', 0
+    for f in sorted(os.listdir(os.path.join(ROOT, 'recipes', name))):
+        if m := re.fullmatch(r'recipe(?:-(.+))?\.toml', f):   # its key game names its games/<game>
+            with open(os.path.join(ROOT, 'recipes', name, f), 'rb') as r:
+                game = tomllib.load(r)['game']
+            p = subprocess.run([sys.executable, '-P', os.path.abspath(__file__), game, name, *filter(None, m.groups())],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            said, wrong = said + p.stdout + (f'recipe for {game} failed\n' if p.returncode else ''), wrong or p.returncode
+    return said, wrong
+
+
 def main():
+    if sys.argv[1:] == ['--all']:
+        with ThreadPoolExecutor(8) as pool:
+            done = list(pool.map(remake, sorted(os.listdir(os.path.join(ROOT, 'recipes')))))
+        print(''.join(said for said, _ in done), end='')
+        sys.exit(any(wrong for _, wrong in done))
     if len(sys.argv) not in (2, 3, 4):
         sys.exit(__doc__)
     game = sys.argv[1]
@@ -75,6 +96,8 @@ def main():
     with open(os.path.join(src, 'game.toml'), 'rb') as f:
         recipe.update((k, v) for k, v in tomllib.load(f).items()
                       if k not in ('skool', 'ctl', 'tape', 'subs', 'fix'))
+    if 'music' in recipe:   # the player's 128K tape, found by [music] known (launcher.music_tape)
+        recipe['music'] = {k: v for k, v in recipe['music'].items() if k != 'tape'}
     if 'verify' in recipe:   # our recordings (rzx_check.py): not the player's
         recipe['verify'] = {k: v for k, v in recipe['verify'].items() if not k.startswith('rzx')}
     if 'backgrounds' in recipe:   # the pictures as JPEGs, named after the game folder that has them:

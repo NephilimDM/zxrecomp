@@ -9,13 +9,13 @@ Enhanced: the games painted again
 ---------------------------------
 The games have up to three graphics modes, and you go from one to the next at any moment:
 - Classic: as on the Spectrum.
-- Clash fix (33 games): the same, but the sprites keep their own colours in front of the scenery.
-- ENHANCED (all 47 games): every drawing painted again dot by dot in 256 colours, the
+- Clash fix (34 games): the same, but the sprites keep their own colours in front of the scenery.
+- ENHANCED (all 53 games): every drawing painted again dot by dot in 256 colours, the
   characters, the enemies, the objects, the rooms and the panels, in the colours things really
   have, with light and shade; no colour clash; and the painted backgrounds behind. (In Elite the
   ships, the stations and the rocks are solid, lit by the system's sun, in place of their lines.)
 The game underneath is always the original, at its own speed: only what you see changes.
-To choose it: in the launcher, "Graphics" in a game's options (Y, or O on the keyboard) or, for every
+To choose it: in the launcher, "Graphics" in a game's options (Y, or Tab on the keyboard) or, for every
 game, in the menu (START, or Esc); while you play, F10 (or F3), a click of the right stick, or Graphics
 in the game's menu (Esc). The games start in Classic until you choose, and remember your choice.
 
@@ -39,15 +39,18 @@ How to use
    behind the page, the description and facts, and the game's video, which plays in place of
    its screen a moment after you choose it.
 3. Choose and play. Left/right choose a game (or a click, or the mouse wheel), A plays it (Enter,
-   or a click on the game chosen). Above the games, three filters: which games (ready to play,
-   recent, not built yet), their order (title, year, publisher, last played) and which ones
-   have a feature (any, 256 colours, clash fix, background, synth music, AY music). LB/RB (Page Up/Down) light one,
-   up/down change it, and the games follow at once; with the mouse, click a filter, its arrows,
-   or turn the wheel over it. Next to the game: its facts, with how long you have played it.
+   or a click on the game chosen). LT/RT jump to the letter before or after (to the year or the
+   publisher, in those orders); on the keyboard type a game's first letter, again for the next one.
+   SELECT (F2 on the keyboard) makes the game chosen a favourite, or no longer: a star on it, and
+   the favourites come first (not in Recent). Above the games, two filters: which games (ready to
+   play, recent, not built yet) and their order (title, year, publisher, last played). LB/RB (Page
+   Up/Down) light one, up/down change it, and the games follow at once; with the mouse, click a
+   filter, its arrows, or turn the wheel over it. Next to the game: its facts, with how long you
+   have played it.
    A snapshot starts the game where it was taken. A game with a save state shows Continue
-   next to Play, with the slot and the day under it: X (C on the keyboard) starts the game from
+   next to Play, with the slot and the day under it: X (Space on the keyboard) starts the game from
    the slot saved last.
-4. Options. Y (O on the keyboard) opens the game's options: what it starts with (full screen,
+4. Options. Y (Tab on the keyboard) opens the game's options: what it starts with (full screen,
    the graphics (Classic, Clash fix, Enhanced), the background, the border, the music, stereo, the shader, in the
    games that have them; "Bezel (full screen)": the game inside a television with the box's
    art around it at full screen, a frame of The Bezel Project, downloaded from its GitHub
@@ -59,7 +62,7 @@ How to use
    a game or a video plays; off at first when your games have Batocera's videos), the games
    folder, "Build every game again" (after updating ZX
    Recomp, so that every built game gets its fixes), About, and the way out to the desktop.
-   23 games keep their record (high score or table of names) from one session to the next, in
+   26 games keep their record (high score or table of names) from one session to the next, in
    <Title>.hiscore next to the game; not when a cheat has been on.
 5. The built games are all in the Games folder, Games\<Title>.exe, and also run on their own;
    next to each one its own files, named after it: <Title>.zxbg (the backgrounds), <Title>.ini
@@ -201,6 +204,18 @@ file: the .tap and [a] dumps of a release, and re-releases with the same code, w
 - Travel with Trashman (New Generation Software, 1984): "Travel with Trashman (1984)(New Generation)"
   as .tzx or .tap, also its [a] .tzx (= "Travel with Trashman (Europe)") and .z80 and the [h Vito
   Bianco] .tap (not the main .z80, the [b] .tzx nor the Timex version)
+- Tir Na Nog (Gargoyle Games, 1984): "Tir Na Nog (1984)(Gargoyle Games)[aka Arabesque]" as .tzx, .tap
+  or .z80, also its [a] dumps, the Sinclair User covertape and the Rebound and Dro Soft re-releases
+- Gunfright (Ultimate Play the Game, 1985): "Gunfright (1985)(Ultimate Play The Game)" as .tzx or .tap,
+  also its [a] dumps and two hacked .tap releases
+- Booty (Firebird, 1984): "Booty (1984)(Firebird)" as .tzx, .tap or .z80, also its [a] dumps
+- Bugaboo (The Flea) (Quicksilva, 1983): "Bugaboo the Flea (1983)(Quicksilva)" as .tzx, .tap or .z80, also
+  its [a] dumps and Investronica's Spanish "Pulga, La"
+- Short Circuit (Ocean, 1987): the 48K version, "Short Circuit (1987)(Ocean)" as .tzx with both parts on
+  it, also its [a] .tzx ([a2] in TOSEC 2023); no .tap nor snapshot. For the music on the AY chip keep the
+  "(128K)" release's .tzx too, in the same folder or in one named like the game beside it
+- Hyper Sports (Imagine, 1985): "Hyper Sports (1985)(Imagine)" as .tzx, also its [SpeedLock 1] tapes and
+  the Erbe re-release; no snapshot
 
 Each game's page lists the releases it knows. Another release (another publisher, a
 compilation, a cartridge dump) may have different code: the launcher tries every release it
@@ -229,7 +244,8 @@ In the games
   Esc or B back to the menu)
 - F1 shows the game's keys and what the controller does (the game waits; F1 or Esc to go on;
   up and down scroll it where there is more than fits)
-- Music: the music of Manic Miner and Jet Set Willy, Scuba Dive's, Ant Attack's and Chuckie
+- Music: the music of Manic Miner and Jet Set Willy, the tunes of Gunfright, Booty, Bugaboo, Short Circuit
+  and Hyper Sports, Scuba Dive's, Ant Attack's and Chuckie
   Egg's tunes, the first two Dizzy games' title tunes, Travel with Trashman's tune and the Horace games' bells and warning notes on a synth, Jetpac's laser, explosions and
   rocket as new sounds, and back to the beeper
 - IK+'s music and sounds on the 128K's AY chip, as on a 128K or a 48K with an AY interface (a plain
@@ -237,16 +253,19 @@ In the games
 - Batman's, Treasure Island Dizzy's and Fantasy World Dizzy's 128K music on the AY chip: the menu's Music
   (or F7) goes Beeper, Synth (Batman's tunes, Treasure Island Dizzy's title tune) and AY; with AY the game plays
   its music as on a 128K. Turned to AY during a game, the music starts with its next tune
-- Stereo (off at first, in the menu or the launcher's options; 38 games): the sounds from
+- Short Circuit's 128K music on the AY chip too, when the launcher found the 128K release's tape beside the
+  game's (see above)
+- Stereo (off at first, in the menu or the launcher's options; 43 games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 34 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands; 39 games), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
   the middle. Not in the games whose player is always in the middle of the screen
 - Backgrounds: painted pictures behind the game, always there in Enhanced and, in Classic and Clash
-  fix, when you switch them on (Background, F4; not in Ant Attack, The Trap Door and Zombie Zombie, whose
-  walls and floors are painted in Enhanced only, nor in Frankie, Mikie and Skool Daze). Many games with one for each room, level or zone; in 26 of them the scene lives
+  fix, when you switch them on (Background, F4; not in Ant Attack, Gunfright,
+  Hyper Sports, Short Circuit, Tir Na Nog, The Trap Door and Zombie Zombie, whose
+  walls and floors are painted in Enhanced only, nor in Frankie, Mikie and Skool Daze). Many games with one for each room, level or zone; in 32 of them the scene lives
   (torches, stars, dripping water, birds..., see each game below), the water of Cyclone and Tornado
   Low Level moves with its waves. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
@@ -257,7 +276,7 @@ In the games
   to pause
 - Save states: four slots for each game. The menu's Save state and Load state (left and
   right choose the slot), or F8 to save and F9 to load the slot chosen. In the launcher,
-  Continue (X, or C) starts the game from the slot saved last. They are the files
+  Continue (X, or Space) starts the game from the slot saved last. They are the files
   "<game>.state1" to ".state4" next to the game, kept when the game is built again (a slot
   saved by an older build of the game cannot be loaded: it says so)
 - Controller: right stick left/right = shader, right stick click = graphics (Classic, Clash fix, Enhanced)
@@ -559,6 +578,43 @@ cities (the bullring's sand, the lagoon of Samoa, a wet street of Hong Kong...) 
 which glitters, as do Samoa's lagoon (with its gulls) and Benares's river, and Hong Kong's neon
 lights on the ground. F7: the tune on a synth. Stereo: the sounds from where he is. Rumble: the
 bull, the police in Moscow.
+Tir Na Nog: 1 enters the Land of Youth. Keys: Z C B M left, X V N Symbol Shift right; A D G J L turn the view
+right, S F H K ENTER left; Caps Shift, Space, 0 or 1 thrust; Q E T U O pick up, W R Y I P drop, 2 3 7 8 9
+choose what to use; 5 stops the game, 4 lets it play by itself, 6 goes back to the menu. Controller: stick
+left/right walks, up/down (or RB/LB) turns the view, A or right trigger thrusts, X picks up, B drops, Y the
+next thing carried, START = 1, LT pauses. Enhanced: the paths, the forests, the caves and the castle
+painted; drops fall in the caves. Rumble: a plant's bite, a ghost, a stone face.
+Gunfright: 1 players, 2 controls, 3 starts; the menu starts on Kempston, the sheriff goes the way of the stick.
+Keys: X V B M left, C N right, row A-ENTER forward, Q-P or 1-0 shoot, Z or Symbol Shift the town from the
+other side, Caps Shift or Space pause. Controller: stick moves (in a duel, the sight), A or right trigger
+shoots, B the town from the other side, X one or two players, START = 3, LT pauses. Enhanced: the houses, the
+ground and the duels painted; dust in the wind and behind the horses. F7: the tunes on a synth. Stereo: the
+sounds from where they happen. Rumble: a life lost, his shots in the duel.
+Booty: 1 keyboard, 2 Interface II, 3 cursor, 4 Kempston, 5 your own keys, 0 starts, M music; the menu starts on
+Kempston. Keys: 5 left, 8 right, 7 up, 6 down, A opens a door; P, held, pauses (keyboard only). Controller:
+stick moves, A or right trigger opens a door and takes its key, START = 0. F3: the boy and the pirates in
+their own colours. F4: a picture for each of the twenty holds: drops from the beams, rats' eyes in the dark, the
+sea's light in the portholes. F7: the tune on a synth. Stereo: the sounds from where they happen. Rumble: a
+life lost, a bomb, the sea coming in.
+Bugaboo (The Flea): G starts, A abandons. 1 jumps left, 0 jumps right: the longer you hold it, the further the
+jump. 5 8 6 7 scroll left, right, down and up. Controller: stick or D-pad left/right jumps, up/down scrolls,
+LB/RB scroll left and right, Y abandons, START = G. F4: the cavern's far walls, with drops that fall from the
+ledges, and Cebolla's stars. In Enhanced the view glides. F7: the tunes and the beeps on a synth. Stereo: the
+sounds from where the flea is. Rumble: the dragon, a knock against the rock.
+Short Circuit: two parts in one game: the first ends at the door EXIT and goes on to the second. 0 starts, 6
+starts part 2 on its own, 1 keyboard, 2 Kempston (chosen), 3 cursor, 4 Interface II, 5 your own keys. Keys: N
+left, M right, S up, X down, A fire; Symbol Shift + Q gives up. Part 1: fire lights the next program, or uses
+it on what is in front; 1 2 3 and Y N answer. Part 2: up jumps, down ducks, fire shoots the laser, H held
+pauses. Controller: stick moves, A or right trigger fires, B jumps, START = 0, X = 6, LT pauses (A goes on),
+right stick down gives up. Enhanced: the rooms and the fields painted, screens and lamps alight, birds far
+away. F7: Beeper, Synth or AY. Stereo: part 2's sounds from where they happen. Rumble: a blow, the end.
+Hyper Sports: 1 keyboard, 2 Kempston, 3 cursor, 4 Interface II, 5 your own keys; then your name: left and right go
+round the letters, fire picks one, r rubs out, e ends. Keys: O left, P right, Q fire. Left and right in turn to
+run, swim and lift; fire jumps, breathes, shoots the arrow; in the skeet left and right fire the two guns.
+Controller: stick or D-pad, or X and B for left and right; A or right trigger fires, START = 2. Enhanced: the
+pool, the stadium and the hall painted, with glints on the water, clouds that go by and the
+photographers' flashes. F7: the tunes on a synth. Stereo: the two guns. Rumble: a foul, a false start,
+the game over.
 
 Requirements: Windows 10 or 11, 64-bit. OpenGL 2 for shaders (without it the game still
 runs, without shaders).

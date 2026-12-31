@@ -39,7 +39,7 @@ BEZEL_NAMES = {'IK+': 'International Karate+', 'Saboteur!': 'Saboteur', 'Saboteu
                "Daley Thompson's Decathlon: Day 2": "Daley Thompson's Decathlon",
                'Dizzy': 'Dizzy - The Ultimate Cartoon Adventure', 'Treasure Island Dizzy': 'Dizzy II - Treasure Island Dizzy',
                'Fantasy World Dizzy': 'Dizzy III - Fantasy World Dizzy', 'Tornado Low Level': 'T.L.L. - Tornado Low Level',
-               'Horace and the Spiders': 'Horace & the Spiders'}
+               'Horace and the Spiders': 'Horace & the Spiders', 'Bugaboo (The Flea)': 'Bugaboo the Flea'}
 
 
 def bezel_name(title):
@@ -138,10 +138,9 @@ class Engine:
         if key == 'bezel' and value:   # its frame (or every game's, from the menu) downloaded now
             self.fetch_bezels()
 
-    def view(self):   # the shelf's order and with what (sort, with), kept in settings.json
+    def view(self):   # the shelf's order (sort), kept in settings.json
         v = self.settings.setdefault('view', {})
         v.setdefault('show', 'all')
-        v.setdefault('with', [])
         v.setdefault('sort', 'title')
         return v
 
@@ -183,7 +182,7 @@ class Engine:
         gamelist.xml entry named like the game (a game built from a file kept elsewhere), {} when none."""
         s = self.gs(g['name'])
         path = s.get('source') or s.get('file')
-        key = (path, self.settings.get('folder'))
+        key = (path or g['name'], self.settings.get('folder'))   # a game without a file: looked up by its own name
         if key not in self.gamelists:   # the folder may be on a network drive: not at every page
             try:
                 info = self.core.gamelist(path) if path else {}

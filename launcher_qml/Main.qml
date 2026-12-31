@@ -27,7 +27,7 @@ Window {
     // back from a game: a key still held from it (Down to reach its menu's Quit) goes on repeating here; those
     // repeats, and any key in the first moments, do nothing (they changed the filters: the user, 2026-12-04)
     property bool keysFromGame: false
-    property real keysQuietUntil: 0   // the top line's filter lit (0 shown, 1 order, 2 with what): LB RB move it, Up Down change it
+    property real keysQuietUntil: 0   // the top line's filter lit (0 shown, 1 order): LB RB move it, Up Down change it
     property bool keys: true   // the keyboard or the mouse used last (their keys shown at the bottom); false: the controller
     property string mode: "shelf"   // the shelf; "options": the game's (Y); "menu": START's
     property var rows: []           // the options' or the menu's rows: {name, value}; value null: an action
@@ -80,7 +80,7 @@ Window {
         onTriggered: win.wk = backend.walkerTick(frameTime)
     }
 
-    // a move: left, right, up, down (5 at a time), the ends going round; LB RB the filter; A plays
+    // a move: left, right, up, down (5 at a time), the ends going round; LB RB the filter; LT RT a jump, letter X a title's first; SELECT a favourite; A plays
     // the panel on the right: the game's options (Y), START's menu, the browser (a game's copy, the games folder), a
     // page of text (a game's controls, about); one opened from another goes back to it with B
     property string panelFor: ""     // the game the options, the browser or the text are for ("" the menu's)
@@ -191,7 +191,19 @@ Window {
             } else
                 sel = Math.max(0, Math.min(last, sel + step))
         } else if (what === "lb" || what === "rb") {
-            filterSel = (filterSel + (what === "rb" ? 1 : 2)) % 3
+            filterSel = 1 - filterSel
+        } else if (what === "lt" || what === "rt") {   // the letter, year or publisher before or after
+            if (n) {
+                var to = backend.jump(sel, what === "rt" ? 1 : -1)
+                goTo(to[0], to[1])
+            }
+        } else if (what.startsWith("letter ")) {
+            var at = backend.letter(sel, what[7])
+            if (n && games[at].title.toUpperCase().startsWith(what[7]))
+                goTo(at, what[7])
+        } else if (what === "select" && game) {   // among the favourites, at the start, or back in its place: still the one chosen
+            shelf.jump = true
+            sel = backend.favourite(game.name)
         } else if (what === "x" && game && game.ready && game.contSlot) {
             backend.cont(game.name)
         } else if (what === "a" && game) {
@@ -202,6 +214,15 @@ Window {
         }
     }
 
+    property string jumped: ""   // where a jump along the shelf went, large for a moment (jumping): the letter, the year, the publisher
+    property bool jumping: false
+    function goTo(i, where) {
+        if (i !== sel)
+            shelf.jump = Math.abs(i - sel) > 7   // farther than the shelf shows: there at once
+        sel = i
+        if (where !== "") { jumped = where; jumping = true; jumpedRest.restart() }
+    }
+    Timer { id: jumpedRest; interval: 700; onTriggered: win.jumping = false }
     function changeFilter(which, step) {   // the game chosen stays chosen if it is still there
         if (!backend.pills[which][1])   // the order in Recent: always the last played first
             return
@@ -364,13 +385,15 @@ Window {
             var keys = {}
             keys[Qt.Key_Left] = "left"; keys[Qt.Key_Right] = "right"; keys[Qt.Key_Up] = "up"; keys[Qt.Key_Down] = "down"
             keys[Qt.Key_Return] = "a"; keys[Qt.Key_Enter] = "a"; keys[Qt.Key_PageUp] = "lb"; keys[Qt.Key_PageDown] = "rb"
-            keys[Qt.Key_Escape] = "esc"; keys[Qt.Key_Backspace] = "b"; keys[Qt.Key_O] = "y"
-            keys[Qt.Key_C] = "x"
+            keys[Qt.Key_Escape] = "esc"; keys[Qt.Key_Backspace] = "b"; keys[Qt.Key_Tab] = "y"; keys[Qt.Key_Space] = "x"   // no letters: a title's first
+            if (!e.isAutoRepeat) keys[Qt.Key_F2] = "select"   // held: once
             win.keys = true
             if (e.key === Qt.Key_F11 || (e.key === Qt.Key_Return && (e.modifiers & Qt.AltModifier)))
                 win.visibility = win.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
             else if (keys[e.key] !== undefined)
                 win.press(keys[e.key])
+            else if (e.key >= Qt.Key_A && e.key <= Qt.Key_Z && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
+                win.press("letter " + String.fromCharCode(e.key))
             e.accepted = true
         }
 
@@ -401,6 +424,12 @@ Window {
             text: games.length ? (sel + 1) + " of " + games.length : "No games here"
             color: dim
             visible: x + width < filterKeys.x - 24   // never over the filters (the longest, at any window size)
+        }
+        ZxText {   // the jump along the shelf, as LB RB beside the filters (the line at the bottom is full)
+            x: countText.x + countText.width + 40; y: countText.y
+            visible: games.length > 7 && win.mode === "shelf" && x + width < filterKeys.x - 24
+            text: win.keys ? "A-Z letter" : "LT RT " + (({"by Title": "letter", "by Year": "year", "by Publisher": "publisher"})[backend.pills[1][0]] || "skip")
+            color: dim
         }
         Item {   // the search of the games folder, the builds: what they are doing, a bar for their count; on the
                  // buttons' line under the shelf, where the characters walk (they go over it), left of an open panel
@@ -436,7 +465,7 @@ Window {
             anchors.rightMargin: 96
             y: 36
             spacing: 12
-            Repeater {   // the games shown, their order, with what: [text, changeable]
+            Repeater {   // the games shown, their order: [text, changeable]
                 model: backend.pills
                 Rectangle {
                     id: pill
@@ -538,8 +567,7 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 400 - height / 2
             readonly property string reach: " (" + win.keyName("lb") + " to reach it)"
-            text: backend.pills[2][0] !== "with any" ? "No game here " + backend.pills[2][0] + ". Up / Down on it" + reach + ": another."
-                  : backend.filter === 0 ? "No game built yet. " + win.keyName("start") + ": your games folder. Down on Ready to play"
+            text: backend.filter === 0 ? "No game built yet. " + win.keyName("start") + ": your games folder. Down on Ready to play"
                                            + reach + ": the games not built yet."
                   : backend.filter === 1 ? "No game played yet. Up / Down on Recent" + reach + ": the others."
                   : "Every game is built. Up / Down on Not built yet" + reach + ": the games ready to play."
@@ -630,6 +658,12 @@ Window {
                     opacity: parent.index === sel ? 0 : 0.45
                     Behavior on opacity { NumberAnimation { duration: 140 } }
                 }
+                Image {   // a favourite's
+                    visible: parent.modelData.favourite
+                    x: parent.width - width; y: 0; width: 36; height: 36
+                    source: "image://zx/star/88/f5c518"
+                    smooth: true; mipmap: true
+                }
                 MouseArea {   // a click chooses it; on the chosen one (or twice) it plays, as A
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
@@ -686,6 +720,29 @@ Window {
             }
         }
 
+        Rectangle {   // where a jump along the shelf went: over the large screen, never over the words beside it
+            x: 480 - width / 2; y: 384 - height / 2
+            readonly property bool star: win.jumped === "\u2605"   // the favourites: not in the Spectrum's font
+            width: (star ? 160 : jumpedText.width) + 96; height: jumpedText.height + 72
+            radius: 20; color: "#e6101014"; border.color: line; border.width: 2
+            opacity: win.jumping && win.mode === "shelf" ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 140 } }
+            ZxText {
+                id: jumpedText
+                anchors.centerIn: parent
+                visible: !parent.star
+                text: parent.star ? "A" : win.jumped
+                px: text.length > 4 ? 6 : 20; wrap: 660; fit: true
+            }
+            Image {
+                anchors.centerIn: parent
+                visible: parent.star
+                width: 160; height: 160
+                source: "image://zx/star/160/f5c518"
+                smooth: true; mipmap: true
+            }
+        }
+
         // the buttons along the bottom
         Rectangle { x: -2000; y: 1008; width: 6000; height: 1; color: line }
         Row {
@@ -707,7 +764,9 @@ Window {
                        ? (!game || game.busy ? [] : [["a", game.ready ? "Play" : "Choose your copy"]])
                          .concat(game && game.ready && !game.busy && game.contSlot   // a save state: Continue, its slot and time under it
                                  ? [["x", "Continue", "slot " + game.contSlot + ", " + game.contWhen]] : [])
-                         .concat(game ? [["y", "Options"]] : []).concat([["rb", "Filter"], ["move", "Change"], ["start", "Menu"]])
+                         .concat(game ? [["y", "Options"], ["select", ""]] : []).concat([["rb", "Filter"]])
+                         .concat(game && game.ready && !game.busy && game.contSlot ? [] : [["move", "Change"]])   // no room for it with Continue: the lit filter's arrows say it
+                         .concat([["start", "Menu"]])
                        : win.mode === "browse" ? [["a", "Open or choose"], ["b", "Up"], ["move", "Move"]]
                        : win.mode === "text" ? [["b", "Back"], ["move", "Scroll"]]
                        : [["a", win.mode === "options" ? "Change" : "OK"], ["b", "Back"], ["change", "Change"], ["move", "Move"]]
@@ -716,9 +775,9 @@ Window {
                     required property var modelData
                     readonly property string what: modelData[0]
                     readonly property var disc: ({"a": "5cb85c", "b": "d9534f", "x": "3b7dd8", "y": "e8b23a"})
-                    readonly property string padName: ({"a": "A", "b": "B", "x": "X", "y": "Y", "rb": "LB RB", "start": "START",
+                    readonly property string padName: ({"a": "A", "b": "B", "x": "X", "y": "Y", "rb": "LB RB", "start": "START", "select": "SELECT",
                                                         "move": "Up Down", "change": "Left Right"})[what]
-                    readonly property string keyName: ({"a": "Enter", "b": "Esc", "x": "C", "y": "O", "rb": "PgUp PgDn", "start": "Esc",
+                    readonly property string keyName: ({"a": "Enter", "b": "Esc", "x": "Space", "y": "Tab", "rb": "PgUp PgDn", "start": "Esc", "select": "F2",
                                                         "move": "Up Down", "change": "Left Right"})[what]
                     width: hintRow.width; height: 40
                     Row {
@@ -746,7 +805,13 @@ Window {
                             ZxText { id: keyText; anchors.centerIn: parent; text: hintItem.keyName; px: 2 }
                         }
                         Item {
-                            width: Math.max(hint.width, sub.width); height: 40
+                            width: hintItem.what === "select" ? 40 : Math.max(hint.width, sub.width); height: 40
+                            Image {   // SELECT's: a star, gold on a favourite (no room for the word beside Continue)
+                                visible: hintItem.what === "select"
+                                width: 40; height: 40
+                                source: visible ? "image://zx/star/80/" + (win.game && win.game.favourite ? "f5c518" : "9b9ba4") : ""
+                                smooth: true; mipmap: true
+                            }
                             ZxText { id: hint; anchors.verticalCenter: parent.verticalCenter; text: hintItem.modelData[1]; px: 2.5 }
                             ZxText {   // a line under it (Continue's slot and time)
                                 id: sub; y: 36

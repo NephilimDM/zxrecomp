@@ -26,7 +26,7 @@ recognises the known releases (the TOSEC dumps) and builds each game it finds in
 - **No colour clash:** everybody keeps their own colours, whoever they walk past
 - **The painted backgrounds** are always on, behind the play area, with their torches, stars, birds and dripping water
 
-Choose it in the launcher (*Graphics*, for every game or for one), or while you play: F10, the right stick's click or the game's menu go from **Classic** (as on the Spectrum) to **Clash fix** (the sprites keep their own colours, in the 33 games that need it) to **Enhanced**, at any moment of the game. The games start in Classic until you choose.
+Choose it in the launcher (*Graphics*, for every game or for one), or while you play: F10, the right stick's click or the game's menu go from **Classic** (as on the Spectrum) to **Clash fix** (the sprites keep their own colours, in the 34 games that need it) to **Enhanced**, at any moment of the game. The games start in Classic until you choose.
 
 The colours are ours and hold none of the game's drawings: those come from your copy, as everything else.
 
@@ -37,13 +37,13 @@ The colours are ours and hold none of the game's drawings: those come from your 
 - The real 48K's timing, the screen's memory contention included: the games run and slow down as on the original,
   and the border's colour changes show where the beam was (stripes and flashes)
 - Three graphics modes, switched at any moment: **Classic**, **Clash fix** and [**Enhanced**](#enhanced-the-games-painted-again), every drawing painted again in 256 colours. In Classic and Clash fix the painted backgrounds can be switched on by themselves (Background, F4)
-- Painted backgrounds behind the play area, in many games a picture for each room, level or zone (in Elite a planet of its own for every system); in 26 games the scene lives: torches and candles, stars that twinkle and fall, dripping water, fireflies, birds, a lighthouse, the diver's bubbles. In Ant Attack, Zombie Zombie and The Trap Door the walls and the floors themselves are painted, in Enhanced
+- Painted backgrounds behind the play area, in many games a picture for each room, level or zone (in Elite a planet of its own for every system); in 32 games the scene lives: torches and candles, stars that twinkle and fall, dripping water, fireflies, birds, a lighthouse, the diver's bubbles. In Ant Attack, Gunfright, Hyper Sports, Short Circuit, Tir Na Nog, The Trap Door and Zombie Zombie the walls and the floors themselves are painted, in Enhanced
 - Music on a synth instead of the beeper (in the games that have tunes)
-- The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Batman, Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
-- Stereo: the sounds from where they happen on the screen, on the beeper too (in 34 games), and the synth's voices and drums spread left and right (off at first)
+- The 128K's AY sound chip: IK+'s music and sounds, and the 128K music of Batman, Short Circuit, Treasure Island Dizzy and Fantasy World Dizzy (the Music option: Beeper, Synth or AY)
+- Stereo: the sounds from where they happen on the screen, on the beeper too (in 39 games), and the synth's voices and drums spread left and right (off at first)
 - RetroArch slang shader presets (CRT, scanlines and more), through librashader
-- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 42 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
-- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 23 games)
+- Controllers through SDL 3, with rumble when you lose a life or take a blow (in 48 games); every game can be played from start to end with the controller only, with the Spectrum's keyboard on the screen where a game asks for a name
+- Cheats from the emulators' trainers, and high scores kept from one session to the next (in 26 games)
 - Save states: four slots for each game, from the game's menu (F8 save, F9 load), and the launcher continues from the last one saved
 
 ## Supported games
@@ -53,7 +53,9 @@ The colours are ours and hold none of the game's drawings: those come from your 
 - Atic Atac (Ultimate Play the Game, 1983)
 - Back to Skool (Microsphere, 1985)
 - Batman (Ocean Software, 1986)
+- Booty (Firebird, 1984)
 - Bruce Lee (U.S. Gold, 1985)
+- Bugaboo (The Flea) (Quicksilva, 1983)
 - Chuckie Egg (A'n'F Software, 1983)
 - Cookie (Ultimate Play the Game, 1983)
 - Cyclone (Vortex Software, 1985)
@@ -63,10 +65,12 @@ The colours are ours and hold none of the game's drawings: those come from your 
 - Fantasy World Dizzy (Code Masters, 1989)
 - Firelord (Hewson Consultants, 1986)
 - Frankie Goes to Hollywood (Ocean Software, 1985)
+- Gunfright (Ultimate Play the Game, 1985)
 - Head over Heels (Ocean, 1987)
 - Horace and the Spiders (Sinclair Research, 1983)
 - Horace Goes Skiing (Melbourne House, 1982)
 - Hungry Horace (Melbourne House, 1982)
+- Hyper Sports (Imagine Software, 1985)
 - IK+ (System 3, 1987)
 - Jet Set Willy (Software Projects, 1984)
 - Jetpac (Ultimate Play the Game, 1983)
@@ -84,10 +88,12 @@ The colours are ours and hold none of the game's drawings: those come from your 
 - Saboteur II (Durell Software, 1987)
 - Sabre Wulf (Ultimate Play the Game, 1984)
 - Scuba Dive (Durell Software, 1983)
+- Short Circuit (Ocean Software, 1987)
 - Skool Daze (Microsphere, 1984)
 - The Great Escape (Ocean Software, 1986)
 - The Trap Door (Piranha, 1986)
 - The Way of the Exploding Fist (Melbourne House, 1985)
+- Tir Na Nog (Gargoyle Games, 1984)
 - Tornado Low Level (Vortex Software, 1984)
 - Trashman (New Generation Software, 1984)
 - Travel with Trashman (New Generation Software, 1984)

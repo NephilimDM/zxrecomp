@@ -34,15 +34,9 @@ foreach ($m in $made + 'ZX Recomp Big Picture.bat') { if (Test-Path "$rel\$m") {
 New-Item -ItemType Directory -Force $rel | Out-Null
 
 # every recipe made again from its game.toml first, so none ships out of date: the key game in
-# recipes\<name>\recipe[-<edition>].toml names its games\<game> (make_recipe.py <game> <name> [edition])
-foreach ($r in Get-ChildItem "$root\recipes" -Recurse -Filter 'recipe*.toml') {
-    $game = [regex]::Match((Get-Content $r.FullName -Raw), '(?m)^game = "([^"]+)"').Groups[1].Value
-    if (-not $game) { throw "$($r.FullName): no game = `"...`" naming its games\<game>" }
-    $recipeArgs = @($game, $r.Directory.Name)
-    if ($r.BaseName -match '^recipe-(.+)$') { $recipeArgs += $Matches[1] }
-    python -P "$root\make_recipe.py" @recipeArgs
-    if ($LASTEXITCODE) { throw "recipe for $game failed" }
-}
+# recipes\<name>\recipe[-<edition>].toml names its games\<game>
+python -P "$root\make_recipe.py" --all
+if ($LASTEXITCODE) { throw 'a recipe failed' }
 
 # what the launcher needs, laid out as in its folder, goes inside the exe (launcher.py find: DATA)
 $bundle = "$root\release\bundle"

@@ -68,8 +68,6 @@ def zx_text(text, k, colour, cols):
 FILTERS = ('Ready to play', 'Recent', 'Not built yet')   # Not built yet: A chooses the player's copy (the browser)
 # the orders of the Tk launcher's games page (its settings' view.sort, shared): then by title; Recent: always by play
 SORTS = (('title', 'Title'), ('year', 'Year'), ('publisher', 'Publisher'), ('recent', 'Last played'))   # short: the top bar
-# the games with what (the Tk's view.with keys, shared): here one at a time, the top line has room for one
-WITHS = (('clash', 'Colour fix'), ('backgrounds', 'Background'), ('audio', 'Synth music'), ('ay', 'AY music'))
 
 
 def short(path, n=46):   # a path that fits a row: its end, the start cut
@@ -175,6 +173,8 @@ class Pictures(QQuickImageProvider):
         if kind == 'disc':
             d = int(args[0])
             return qimage(draw.rounded(d, d, d // 2, '#' + args[1]))
+        if kind == 'star':
+            return qimage(draw.star(int(args[0]), '#' + args[1]))
         if kind == 'arrow':   # the lit filter's: a solid triangle, 7 x 4 squares of k window pixels; 'up' or 'down'
             k, rgb, up = int(args[0]), tuple(int(args[1][i:i + 2], 16) for i in (0, 2, 4)), args[2] == 'up'
             im = Image.new('RGBA', (7, 4))
@@ -198,7 +198,7 @@ class Backend(QObject):
         self.by_name = {g['name']: g for g in self.app.games}
         self.covers, self.entries = {}, {}   # entries: a game's card for QML, made again only when it changes
         self._filter, self._games = 0, []
-        self._start, self._no_withs = 0, False   # --select: the game the shelf opens on; the games with what set aside
+        self._start = 0   # --select: the game the shelf opens on
         self.proc, self.playing_title = None, ''
         self.pad, self.held, self.next_repeat, self.wait_release = Pad(core), set(), {}, False
         self.video, self.video_image, self.video_failed, self.video_want = None, None, set(), None
@@ -239,33 +239,30 @@ class Backend(QObject):
         return self.covers[key]
 
     def shown(self):
-        last, withs = self.app.last_played, self.withs()
-        games = [g for g in self.app.games if all(g.get(k) for k in withs)]
+        last, games = self.app.last_played, self.app.games
         if self._filter == 1:   # Recent: the games played, the last one first, whatever the order
             return sorted((g for g in games if self.app.ready(g) and last(g)), key=lambda g: -last(g))
         order = {'year': lambda g: str(g['about'].get('year', '')) or '9999',
                  'publisher': lambda g: str(g['about'].get('publisher', '')).lower() or '~',
                  'recent': lambda g: -last(g)}.get(self.sort_key(), lambda g: '')   # never played: at the end
-        # Not built yet: being built too (its state shows it)
+        # the favourites first, in the same order; Not built yet: being built too (its state shows it)
         return sorted((g for g in games if self.app.ready(g) != (self._filter == 2)),
-                      key=lambda g: (order(g), g['title'].lower()))
+                      key=lambda g: (not self.is_favourite(g), order(g), g['title'].lower()))
+
+    def is_favourite(self, g):
+        return bool(self.app.settings['games'].get(g['name'], {}).get('favourite'))
 
     def sort_key(self):
         key = self.app.view()['sort']
         return key if key in dict(SORTS) else 'title'
 
-    def withs(self):   # the Tk may have chosen more than one: all of them are kept
-        return [] if self._no_withs else [k for k in self.app.view()['with'] if k in dict(WITHS)]
-
     def choose(self, name):
         """--select: the shelf opened on this game (its tile in Recomp Launcher, recomplauncher.json's games): Ready to
-        play if it is built, else Not built yet (A: the player's copy); the games with what set aside if they hide it
-        (this time only: the setting kept). Its index, which the window starts on (startIndex)."""
+        play if it is built, else Not built yet (A: the player's copy). Its index, which the window starts on (startIndex)."""
         g = self.by_name.get(name)
         if not g:   # a game this version has not got: the shelf as always
             return
         self._filter = 0 if self.app.ready(g) else 2
-        self._no_withs = not all(g.get(k) for k in self.withs())
         self.update_games()
         self._start = next((i for i, e in enumerate(self._games) if e['name'] == name), 0)
 
@@ -275,35 +272,57 @@ class Backend(QObject):
 
     @Property('QVariantList', notify=gamesChanged)
     def pills(self):
-        """The top line's three filters, [text, changeable]: the games shown, their order (Recent: always the last
-        played first), the games with what."""
-        withs = self.withs()
+        """The top line's two filters, [text, changeable]: the games shown, their order (Recent: always the last
+        played first)."""
         return [[FILTERS[self._filter], True],
-                ['by Last played' if self._filter == 1 else 'by ' + dict(SORTS)[self.sort_key()], self._filter != 1],
-                ['with ' + (dict(WITHS)[withs[0]] + (f' +{len(withs) - 1}' if len(withs) > 1 else '') if withs else 'any'),
-                 True]]
+                ['by Last played' if self._filter == 1 else 'by ' + dict(SORTS)[self.sort_key()], self._filter != 1]]
 
     @Slot(int, int, str, result=int)
     def refilter(self, which, step, name):
-        """Filter which (0 the games shown, 1 their order, 2 with what) one value on (step 1) or back (-1), round
-        the ends; the order and with what kept, as the Tk launcher's. The index of the game chosen before in the
-        shelf again, 0 if it is not there now."""
+        """Filter which (0 the games shown, 1 their order) one value on (step 1) or back (-1), round the ends; the
+        order kept. The index of the game chosen before in the shelf again, 0 if it is not there now."""
         v = self.app.view()
         if which == 0:
             self._filter = (self._filter + step) % len(FILTERS)
         elif which == 1 and self._filter != 1:
             keys = [k for k, _ in SORTS]
             v['sort'] = keys[(keys.index(self.sort_key()) + step) % len(keys)]
-        elif which == 2:
-            keys = [''] + [k for k, _ in WITHS]
-            now = self.withs()
-            v['with'] = [k for k in [keys[(keys.index(now[0] if now else '') + step) % len(keys)]] if k]
-            self._no_withs = False
         if which:
             self.app.save_settings()
         self.update_games()
         names = [g['name'] for g in self._games]
         return names.index(name) if name in names else 0
+
+    @Slot(str, result=int)
+    def favourite(self, name):
+        """SELECT (F2): the game among the favourites, or no longer (the user, 2026-12-29); its index in the shelf now."""
+        s = self.app.gs(name)
+        if not s.pop('favourite', False):
+            s['favourite'] = True
+        self.app.save_settings()
+        self.update_games([name])
+        return next((i for i, e in enumerate(self._games) if e['name'] == name), 0)
+
+    def group(self, g):   # what LT RT jump by, as the shelf is ordered: the favourites, then the title's letter, the year, the publisher; '' by last played
+        key = 'recent' if self._filter == 1 else self.sort_key()
+        return '' if key == 'recent' else '\u2605' if self.is_favourite(g) else g['title'][:1].upper() if key == 'title' else str(g['about'].get(key, ''))
+
+    @Slot(int, int, result='QVariantList')
+    def jump(self, i, step):
+        """LT RT from the shelf's game i (the user, 2026-12-28: with 47 games on it, going through them all takes
+        long): [the first game of the group before (step -1) or after (1), round the ends, the group's name]; one group
+        only (by last played there are none): seven games on, a shelf's width."""
+        groups = [self.group(self.by_name[e['name']]) for e in self._games]
+        starts = [n for n, t in enumerate(groups) if not n or t.lower() != groups[n - 1].lower()]
+        if len(starts) < 2:
+            return [max(0, min(len(groups) - 1, i + 7 * step)), '']
+        to = starts[(max(k for k, n in enumerate(starts) if n <= i) + step) % len(starts)]
+        return [to, groups[to]]
+
+    @Slot(int, str, result=int)
+    def letter(self, i, ch):   # a letter typed: the next game after i whose title starts with it, round the end; i if none does
+        n = len(self._games)
+        return next((k % n for k in range(i + 1, i + n + 1) if self._games[k % n]['title'].upper().startswith(ch)), i)
 
     def facts(self, g):   # Big Picture's: the settings the game starts with, and its time played
         app, out = self.app, []
@@ -332,7 +351,7 @@ class Backend(QObject):
         title_pic = not about.get('plain_title') and self.cover(g, 1) is not None
         saved = self.app.states(g)   # Continue (X, beside Play): from the slot saved last, its slot and time under it
         slot, when, _ = max(saved, key=lambda s: s[1]) if saved else (0, 0, None)
-        return {'name': g['name'], 'title': g['title'], 'ready': self.app.ready(g), 'busy': g['name'] in self.app.busy,
+        return {'name': g['name'], 'title': g['title'], 'favourite': self.is_favourite(g), 'ready': self.app.ready(g), 'busy': g['name'] in self.app.busy,
                 'contSlot': slot, 'contWhen': time.strftime('%d %b', time.localtime(when)) if slot else '',   # short: the bar's room
                 'who': ', '.join(str(v) for v in (about.get('publisher'), about.get('year')) if v),
                 'status': text, 'statusColour': STATUS_COLOURS.get(kind, draw.DIM),
@@ -811,7 +830,7 @@ class Backend(QObject):
                 for what in held - self.held:   # just pressed
                     self.pressed.emit(what)
                     self.next_repeat[what] = now + 0.35
-                for what in held & self.held & {'up', 'down', 'left', 'right'}:   # held: again and again
+                for what in held & self.held & {'up', 'down', 'left', 'right', 'lt', 'rt'}:   # held: again and again
                     if now >= self.next_repeat.get(what, now):
                         self.pressed.emit(what)
                         self.next_repeat[what] = now + 0.11
