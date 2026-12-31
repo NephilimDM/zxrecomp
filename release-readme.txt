@@ -9,8 +9,8 @@ Enhanced: the games painted again
 ---------------------------------
 The games have up to three graphics modes, and you go from one to the next at any moment:
 - Classic: as on the Spectrum.
-- Clash fix (34 games): the same, but the sprites keep their own colours in front of the scenery.
-- ENHANCED (all 53 games): every drawing painted again dot by dot in 256 colours, the
+- Clash fix (the games that need it): the same, but the sprites keep their own colours in front of the scenery.
+- ENHANCED (every game): every drawing painted again dot by dot in 256 colours, the
   characters, the enemies, the objects, the rooms and the panels, in the colours things really
   have, with light and shade; no colour clash; and the painted backgrounds behind. (In Elite the
   ships, the stations and the rocks are solid, lit by the system's sun, in place of their lines.)
@@ -62,7 +62,7 @@ How to use
    a game or a video plays; off at first when your games have Batocera's videos), the games
    folder, "Build every game again" (after updating ZX
    Recomp, so that every built game gets its fixes), About, and the way out to the desktop.
-   26 games keep their record (high score or table of names) from one session to the next, in
+   Many games keep their record (high score or table of names) from one session to the next, in
    <Title>.hiscore next to the game; not when a cheat has been on.
 5. The built games are all in the Games folder, Games\<Title>.exe, and also run on their own;
    next to each one its own files, named after it: <Title>.zxbg (the backgrounds), <Title>.ini
@@ -255,9 +255,9 @@ In the games
   its music as on a 128K. Turned to AY during a game, the music starts with its next tune
 - Short Circuit's 128K music on the AY chip too, when the launcher found the 128K release's tape beside the
   game's (see above)
-- Stereo (off at first, in the menu or the launcher's options; 43 games): the sounds from
+- Stereo (off at first, in the menu or the launcher's options; in most games): the sounds from
   where they happen on the screen, on the beeper too (the player's steps, jumps and shots, the
-  enemies' deaths, a blow where it lands; 39 games), and with the music on the synth its voices
+  enemies' deaths, a blow where it lands), and with the music on the synth its voices
   and drums spread left and right (Bruce Lee, The Great Escape, Manic Miner, Mikie, Saboteur II,
   The Trap Door, Zombie Zombie, the first two Dizzy games' title tunes), and the AY's channels
   left, middle and right (IK+, Treasure Island Dizzy, Fantasy World Dizzy). The music stays in
@@ -265,7 +265,7 @@ In the games
 - Backgrounds: painted pictures behind the game, always there in Enhanced and, in Classic and Clash
   fix, when you switch them on (Background, F4; not in Ant Attack, Gunfright,
   Hyper Sports, Short Circuit, Tir Na Nog, The Trap Door and Zombie Zombie, whose
-  walls and floors are painted in Enhanced only, nor in Frankie, Mikie and Skool Daze). Many games with one for each room, level or zone; in 32 of them the scene lives
+  walls and floors are painted in Enhanced only, nor in Frankie, Mikie and Skool Daze). Many games with one for each room, level or zone; in many of them the scene lives
   (torches, stars, dripping water, birds..., see each game below), the water of Cyclone and Tornado
   Low Level moves with its waves. Elite: a planet of its own for every system, its sun, and the stars turning
   with the ship; ships and stations hide what is behind them
